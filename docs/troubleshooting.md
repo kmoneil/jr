@@ -942,6 +942,53 @@ ADF document cut short is not a document. Bound the markdown instead:
 $ jr issue activity --since -1d --body-chars 120
 ```
 
+### `ADF_UNREPRESENTABLE`
+
+A Cloud body holds something markdown cannot represent (coloured text, an
+underline, a layout, a merged table cell) and the command had nowhere to put
+the document instead. Exit 2. There are two such places.
+
+The first is a TSV collection that writes bodies as a column: `issue comment
+list`, `issue worklog list` and `issue activity` by default, and `issue list`
+with `--field description` or `--with-comments`. A column holds text and nothing
+else, so a document there would be read as markdown. Ask for a format that
+carries each body's `format` beside it, and that body comes back as the document
+Jira sent while every other body stays markdown:
+
+```console
+$ jr issue comment list ENG-1
+# → ADF_UNREPRESENTABLE: the document contains coloured text, which markdown
+#   cannot represent (at doc > paragraph > text)
+$ jr issue comment list ENG-1 --format json
+```
+
+The second is `issue activity --body-chars`, because a document cut short is
+not a document. Drop the bound for that run.
+
+`issue get` and every other single-record read do not refuse: see
+`BODY_KEPT_AS_ADF` below.
+
+### `BODY_KEPT_AS_ADF`
+
+A warning, not an error. The read answered and the exit is 0.
+
+One body held something markdown cannot represent, so it is reported as the
+document Jira sent, with `format="adf"` on the element, instead of as markdown.
+The warning names which body, the construct and where it sits; there is one per
+body written:
+
+```console
+$ jr issue get ENG-1
+# → BODY_KEPT_AS_ADF: the description of ENG-1 is reported as the document
+#   Jira sent, format="adf": the document contains coloured text, which
+#   markdown cannot represent, at doc > heading > text
+```
+
+Nothing in the record is approximated, and nothing else in it changes. A script
+that renders bodies should branch on the `format` attribute, not on whether this
+warning appeared. `--raw-body` reports every body as the document and warns
+about none.
+
 ### `UNKNOWN_FIELD` / `AMBIGUOUS_FIELD`
 
 The name is resolved against your site's field catalogue before the request is

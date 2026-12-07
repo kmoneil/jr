@@ -741,7 +741,7 @@ fire on a change below the walk, because nothing it has already read moved.
 
 A warning is a structured document on stderr carrying a `code` and a `message`,
 in whatever format the invocation asked for. It never changes the exit code and
-never reaches stdout. There are ten, and each exists because something true
+never reaches stdout. There are eleven, and each exists because something true
 about the answer cannot be read off the answer itself.
 
 | Code               | Emitted by                                      | What it says                                                                                                                                                                                                                        |
@@ -754,6 +754,7 @@ about the answer cannot be read off the answer itself.
 | `EMPTY_RESULT`     | any collection, when it is complete and holds no rows | The bounds the zero-row answer was computed over: the row count, the context scope or `scope=none`, and any bound the command resolved rather than the caller typed. Still exits 0.                                                    |
 | `DATE_ROUNDED`     | `issue list`, from a date flag given an RFC 3339 instant | JQL bounds a date to a minute of the account's clock, so the instant was moved outward to one: down for an `-after` flag, up for a `-before`. It names the instant typed, the literal sent, the zone, the instant that literal is, and how far it moved. The query still runs and still exits 0. |
 | `AMBIGUOUS_WIKI_MARKUP` | any write carrying a body, on Data Center only | A construct in the body has more than one reading, so how it renders cannot be predicted here. The write still happens and the exit stays 0: nothing is known to be wrong. Never emitted on Cloud, where a body becomes an ADF document and a brace is a brace. |
+| `BODY_KEPT_AS_ADF` | any read or write echo carrying a Cloud body, without `--raw-body` | One body holds something markdown cannot represent, so it is reported as the document Jira sent, with `format="adf"`, rather than refusing the record. One warning per body written, naming it (`the description of ENG-1`, `comment 10023 on ENG-1`, `the note on worklog 10050 of ENG-1`), the construct, and where in the document it sits. A body the command decoded and did not write is not warned about. Still exits 0. See [ADF converted to markdown](#adf-converted-to-markdown). |
 | `CONTEXT_NOT_CREATED` | `auth login` | The credential was stored and no context was made for the site, because the name it would have had belongs to another site's context. It names that context and its site, and the two ways out: `--context-name` on a login, or `context create`. Still exits 0, and the result carries no `context` attribute. |
 | `REQUESTS_SPENT` | any command run with `--max-requests` that reached Jira | How many requests the run spent of the budget, retries included, as `N of M requests spent, retries included`, so a figure from `--explain-cost` can be checked against what happened. Written after the result, at exit 0 or 3, and never by a run without `--max-requests`. See [`--explain-cost`](#--explain-cost-answers-with-what-the-run-would-spend). |
 
@@ -997,8 +998,9 @@ client.Do(req)  // returns err == nil on 5xx
 ]]></description>
 ````
 
-`format` is one of `markdown` (ADF converted), `adf` (raw JSON, with
-`--raw-body`), or `wiki` (Server/DC).
+`format` is one of `markdown` (ADF converted), `adf` (the document as Jira sent
+it: every Cloud body with `--raw-body`, and without it a body markdown cannot
+hold), or `wiki` (Server/DC). Read it before treating the text as markdown.
 
 Nothing is added around the section. The value a consumer parses out of the
 element is the value the tool holds, byte for byte, and **there is nothing to
@@ -1042,6 +1044,11 @@ document, whatever `format` says), and below 1 (`INVALID_BODY_CHARS`), all
 exit 2 and before any request. `truncated` and `length` arrived with version 2
 of `issue.activity`; the other kinds carrying a body did not move.
 
+For the same reason a Cloud body markdown cannot hold is refused under
+`--body-chars` in every format, with `ADF_UNREPRESENTABLE`, rather than
+reported as the document the way it is without the flag: the bound cannot be
+honoured on it. The remedy says to drop the bound.
+
 ### Carriage returns in XML
 
 A carriage return is written as `&#13;`, in element text and in attributes
@@ -1071,14 +1078,34 @@ prevents.
 ### ADF converted to markdown
 
 Cloud stores a body as an Atlassian Document Format document. It is reported as
-markdown, and **the conversion is lossless or it fails**: a document holding
-something markdown cannot represent exits 2 with `ADF_UNREPRESENTABLE`, naming
-the construct and where in the document it sits. Nothing is approximated, and
-nothing is dropped to make a document fit.
+markdown, and **the conversion is lossless or it does not happen**. Nothing is
+approximated, and nothing is dropped to make a document fit.
 
-`--raw-body` emits the document exactly as Jira sent it, with
-`format="adf"`. It is the escape hatch for a refusal and for anything that
+A document holding something markdown cannot represent, a coloured span, an
+underline, a layout, is reported as the document exactly as Jira sent it, with
+`format="adf"` on the body, and a `BODY_KEPT_AS_ADF` warning on stderr names the
+body, the construct and where in the document it sits. The rest of the record,
+and every other body, is reported as it would have been. That is exact rather
+than approximate, and the `format` attribute is what says which one came back.
+The whole record used to be refused instead, which cost an `issue get` its
+summary, status and precondition for the colour of one heading (issue 305).
+
+It is refused, at exit 2, in the two places the document could not be reported
+as one:
+
+| Code                  | Exit | Meaning                                                                                                                                                                                                                                                                                                                                       |
+| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADF_UNREPRESENTABLE` | 2    | A Cloud body markdown cannot represent, in a TSV collection that writes bodies as a column (`issue comment list`, `issue worklog list`, `issue activity`, and `issue list --field description` or `--with-comments`), where nothing beside the column could say the text is a document; or under `issue activity --body-chars`, which cannot cut a document. It names the construct and where it sits, and the remedy names the way out: `--format xml`, `json` or `yaml`, or dropping `--body-chars`. |
+| `MALFORMED_ADF`       | 9    | Jira returned a body that is not a document this tool can read. Never reported as the document instead, because it may not be one. `--raw-body` emits the bytes unread.                                                                                                                                                                      |
+
+`--raw-body` emits every body as the document exactly as Jira sent it, with
+`format="adf"`, and changes nothing else in the output. It is for anything that
 needs the original bytes.
+
+A write's report of what it just did, `issue comment add` or `issue worklog
+add`, reports a body it cannot convert as the document in every format,
+TSV included, with the same warning, because the write has already happened
+and refusing to describe it would send the caller to do it again.
 
 Five Jira constructs have no CommonMark or GFM spelling. Each is written as a
 link with a documented scheme, so the value survives the conversion and a
@@ -1167,8 +1194,8 @@ not written.
 
 Where no candidate reads back as what the document says, the conversion is
 refused rather than written down and hoped over. That refusal is still real: a
-document can hold marks markdown has no arrangement for, and `--raw-body` emits
-it exactly as Jira sent it.
+document can hold marks markdown has no arrangement for, and such a document is
+reported as itself, as above.
 
 Strikethrough has no such choice: it is `~~`, and two of them with nothing
 between them are four tildes to a reader rather than the end of one span and
@@ -2584,8 +2611,8 @@ made ``[`x`](url)`` a body this tool would write and then refuse to read.
 
 Reading is the other direction and is described under [ADF converted to
 markdown](#adf-converted-to-markdown): a Cloud body comes back as markdown, or
-as the document itself with `--raw-body`, and a Data Center body comes back as
-`wiki` untouched.
+as the document itself with `--raw-body` or where markdown cannot hold it, and
+a Data Center body comes back as `wiki` untouched.
 
 A create result carries `replayed="true"` when it came from the ledger rather
 than from Jira. It is otherwise byte-identical to the original: a consumer

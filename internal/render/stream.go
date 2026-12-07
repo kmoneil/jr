@@ -250,6 +250,14 @@ func (s *Stream) itemName() string {
 // Count returns how many items have been written.
 func (s *Stream) Count() int { return s.count }
 
+// Format is the format the rows are written in.
+//
+// It is not always the invocation's Format. That one is resolved before there
+// is a result to key a default off, so a collection whose caller named no
+// format reads XML there and writes TSV here. A command deciding what a row
+// can carry asks the stream.
+func (s *Stream) Format() Format { return s.format }
+
 // Emitted returns how many rows have already reached the writer.
 //
 // It is zero for a format that buffers, whatever Count says: those rows are

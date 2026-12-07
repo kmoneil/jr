@@ -85,13 +85,32 @@ func rawBodyFlag() registry.Flag {
 	}
 }
 
-// bodyMode reads --raw-body. A command that does not declare it gets the
-// converting mode, which is the flag's default anyway.
+// bodyMode reads --raw-body for a command that writes one document. Without
+// the flag a body converts, and one markdown cannot hold comes back as the
+// document, because a document carries every body's format beside it.
 func bodyMode(inv *registry.Invocation) BodyMode {
 	if inv.Flags.Bool("raw-body") {
 		return ModeRaw
 	}
-	return ModeMarkdown
+	return ModeFallback
+}
+
+// collectionBodyMode is bodyMode for a command that streams a collection.
+//
+// Under TSV a body is a column, and nothing beside it says which format it is
+// in: a caller reads markdown there because the flag was not given, and a
+// document in that column would be read as markdown. So under TSV a body that
+// cannot be markdown is still refused, and the refusal names the formats that
+// would carry it.
+//
+// The format is the stream's, not the invocation's: with no --format the
+// invocation reads XML and the rows go out as TSV.
+func collectionBodyMode(inv *registry.Invocation, out *render.Stream) BodyMode {
+	mode := bodyMode(inv)
+	if mode == ModeFallback && out.Format() == render.TSV {
+		return ModeMarkdown
+	}
+	return mode
 }
 
 // Comment is one comment, in the shape this tool reports.
@@ -110,6 +129,9 @@ type Comment struct {
 	// a caller reading a comment they think is public may be reading one that
 	// is not.
 	Visibility string
+	// kept is why Body is the document rather than markdown, nil when it is
+	// not, and said on stderr when the comment is written.
+	kept *errs.Error
 }
 
 // rawComment is the JSON both deployments return.
@@ -135,7 +157,7 @@ func (r rawComment) convert(mode BodyMode) (Comment, error) {
 		return Comment{}, err
 	}
 
-	body, format, err := decodeDescription(r.Body, mode)
+	body, format, kept, err := decodeDescription(r.Body, mode)
 	if err != nil {
 		return Comment{}, err
 	}
@@ -143,6 +165,7 @@ func (r rawComment) convert(mode BodyMode) (Comment, error) {
 		ID: r.ID, Author: r.Author.convert(),
 		Body: body, BodyFormat: format,
 		Created: created, Updated: updated,
+		kept: kept,
 	}
 	if r.Visibility != nil && r.Visibility.Value != "" {
 		out.Visibility = r.Visibility.Type + ":" + r.Visibility.Value
@@ -193,10 +216,12 @@ func commentListCommand() *registry.Command {
 Returns the comments on an issue, oldest first.
 
 Data Center serves wiki markup, which is carried through unchanged. Cloud
-serves an Atlassian Document Format document, which is converted to markdown —
-losslessly, or not at all: a body holding something markdown cannot represent
-is an error naming it rather than an approximation. --raw-body emits the
-document itself. The format attribute says which you have.
+serves an Atlassian Document Format document, which is converted to markdown
+losslessly or not at all. Under --format xml, json or yaml a body markdown
+cannot represent comes back as the document Jira sent, with format="adf" and a
+BODY_KEPT_AS_ADF warning naming it. A TSV column has no room to say a body is
+a document, so the default TSV refuses such a body by name. --raw-body emits
+every body as the document. The format attribute says which you have.
 
 A restricted comment carries the role or group it is limited to. That is worth
 reading before quoting one: a comment that looks public in a list may not be.
@@ -332,13 +357,14 @@ func runCommentList(
 	if err != nil {
 		return registry.StreamResult{}, err
 	}
-	client := &Client{Transport: conn, Site: info, Body: bodyMode(inv)}
+	client := &Client{Transport: conn, Site: info, Body: collectionBodyMode(inv, out)}
 
 	pageSize, err := resolvePageSize(inv.Flags.Int("page-size"))
 	if err != nil {
 		return registry.StreamResult{}, err
 	}
 
+	say := warnFor(inv)
 	return streamOffsetPaged(inv, out, pageSize,
 		func(startAt, want int) ([]Comment, *int, error) {
 			page, err := client.ListComments(ctx, inv.Args[0], startAt, want)
@@ -347,7 +373,10 @@ func runCommentList(
 			}
 			return page.Comments, page.Total, nil
 		},
-		func(c Comment) *render.Node { return c.Node() })
+		func(c Comment) *render.Node {
+			sayKept(say, commentOwner(inv.Args[0], c.ID), c.kept)
+			return c.Node()
+		})
 }
 
 // CommentListDoc renders comments as a document.

@@ -116,6 +116,13 @@ type Event struct {
 	// the same duration resolved.
 	TimeSpent string
 	Seconds   int
+
+	// kept is why Body is the document rather than markdown, and owner the
+	// name the warning gives the body. Both are empty for every other event,
+	// and both are cleared with the body under --no-body, since a body that is
+	// not written has nothing to warn about.
+	kept  *errs.Error
+	owner string
 }
 
 // Node renders one event.
@@ -215,6 +222,7 @@ func eventsFrom(i Issue) []Event {
 		out = append(out, Event{
 			Kind: EventComment, At: c.Created, Issue: i.Key, Author: c.Author,
 			Body: c.Body, BodyFormat: c.BodyFormat,
+			kept: c.kept, owner: commentOwner(i.Key, c.ID),
 		})
 	}
 	for _, w := range i.Work {
@@ -222,6 +230,7 @@ func eventsFrom(i Issue) []Event {
 			Kind: EventWorklog, At: w.Started, Issue: i.Key, Author: w.Author,
 			TimeSpent: w.TimeSpent, Seconds: w.Seconds,
 			Body: w.Comment, BodyFormat: w.BodyFormat,
+			kept: w.kept, owner: worklogOwner(i.Key, w.ID),
 		})
 	}
 	for _, c := range i.Changes {
@@ -751,7 +760,7 @@ func runActivity(
 	if err != nil {
 		return registry.StreamResult{}, err
 	}
-	client := &Client{Transport: conn, Site: info, Body: bodyMode(inv)}
+	client := &Client{Transport: conn, Site: info, Body: activityBodyMode(inv, out)}
 
 	pageSize, err := resolvePageSize(inv.Flags.Int("page-size"))
 	if err != nil {
@@ -804,8 +813,12 @@ func runActivity(
 	// and key order between pages, and a limit that stopped the walk early kept
 	// whichever events page one held rather than the newest ones.
 	sortEvents(events)
+	say := warnFor(inv)
 	bounded, err := writeRows(inv, out, events,
-		func(e Event) *render.Node { return e.Node() })
+		func(e Event) *render.Node {
+			sayKept(say, e.owner, e.kept)
+			return e.Node()
+		})
 	if err != nil {
 		return registry.StreamResult{}, err
 	}
@@ -880,7 +893,7 @@ func (w activityWant) selected(i Issue) []Event {
 		// ordering is what stops that becoming a silent change the first time
 		// one does.
 		if w.noBody {
-			e.Body, e.BodyFormat = "", ""
+			e.Body, e.BodyFormat, e.kept = "", "", nil
 		}
 		if w.bodyChars > 0 {
 			e = e.boundBody(w.bodyChars)

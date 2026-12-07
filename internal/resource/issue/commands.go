@@ -480,7 +480,11 @@ func runList(
 	if err != nil {
 		return registry.StreamResult{}, err
 	}
-	client := &Client{Transport: conn, Site: info, FieldInfo: fieldInfo(inv)}
+	client := &Client{
+		Transport: conn, Site: info, FieldInfo: fieldInfo(inv),
+		Body: collectionBodyMode(inv, out),
+	}
+	say := warnFor(inv)
 
 	// A thread the server clipped makes the whole run incomplete. The caller
 	// asked for the comments; some of them are missing; "complete" would be
@@ -512,6 +516,9 @@ func runList(
 		}
 		if err := stampPage(inv, info, page); err != nil {
 			return err
+		}
+		for _, i := range page {
+			sayKeptIssue(say, i)
 		}
 		if err := out.Write(issueNodes(page)...); err != nil {
 			return err
@@ -1728,10 +1735,12 @@ Returns a single issue with its description, resolution, components, and fix
 versions — the fields worth fetching one issue at a time.
 
 Data Center serves wiki markup, which is carried through unchanged. Cloud
-serves an Atlassian Document Format object, which is converted to markdown —
-losslessly, or not at all: a description holding something markdown cannot
-represent is an error naming it rather than an approximation. --raw-body emits
-the document itself. The format attribute says which you have.
+serves an Atlassian Document Format object, which is converted to markdown
+losslessly or not at all. A description holding something markdown cannot
+represent, such as coloured text, comes back as the document Jira sent, with
+format="adf" and a BODY_KEPT_AS_ADF warning naming the construct; it is never
+approximated. --raw-body emits every body as the document. The format
+attribute says which you have.
 
 --raw-field <field> writes one field's stored bytes to stdout with no document
 around them, for a byte-exact read-modify-write. The output contract's
@@ -1819,6 +1828,7 @@ func runGet(ctx context.Context, inv *registry.Invocation) (*render.Doc, error) 
 	}
 	client := &Client{
 		Transport: conn, Site: info, Body: bodyMode(inv), FieldInfo: fieldInfo(inv),
+		Warn: warnFor(inv),
 	}
 
 	if rawFieldOwnsStdout(inv) {
@@ -1860,6 +1870,7 @@ func runGet(ctx context.Context, inv *registry.Invocation) (*render.Doc, error) 
 		return nil, err
 	}
 
+	sayKeptIssue(client.Warn, issue)
 	doc := GetDoc(issue)
 	if inv.Flags.Bool(withCommentsFlag) {
 		// A second request, always, and only when asked for. Comments are a
@@ -1904,6 +1915,7 @@ func attachComments(ctx context.Context, c *Client, doc *render.Doc, key string)
 
 	items := make([]*render.Node, 0, len(page.Comments))
 	for _, comment := range page.Comments {
+		sayKept(c.Warn, commentOwner(key, comment.ID), comment.kept)
 		items = append(items, comment.Node())
 	}
 	container := render.ListEl("comments", "comment", items...)

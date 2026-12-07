@@ -12,6 +12,7 @@ is available, which makes them the ones worth knowing before you need them.
 - [Issue keys do not sort as text](#issue-keys-do-not-sort-as-text)
 - [`sprint = <id>` is not current membership](#sprint--id-is-not-current-membership)
 - [Wiki markup is checked, not parsed](#wiki-markup-is-checked-not-parsed)
+- [A Cloud body is not always markdown](#a-cloud-body-is-not-always-markdown)
 - [Questions JQL cannot answer](#questions-jql-cannot-answer)
 - [`text ~` is stemmed, unranked, and silent about stop words](#text--is-stemmed-unranked-and-silent-about-stop-words)
 - [Nothing splits on commas](#nothing-splits-on-commas)
@@ -152,6 +153,30 @@ That is unambiguous and is the fix for the warning as well as for the text.
 Nothing else about your markup is checked. A silent run does not mean the markup
 is right, only that it holds none of these three. Cloud never warns, because a
 body there becomes an ADF document where a brace is a brace.
+
+## A Cloud body is not always markdown
+
+Without `--raw-body`, a Cloud description, comment or worklog note comes back as
+markdown, except one holding something markdown cannot represent: coloured
+text, an underline, a layout. That body comes back as the ADF document Jira
+sent, exact, with `format="adf"` on its element, and stderr carries a
+`BODY_KEPT_AS_ADF` warning naming it. Exit 0, and the rest of the record is
+untouched.
+
+```console
+jr issue get ENG-1
+# <description format="adf"><![CDATA[{"type":"doc","version":1,...
+# → BODY_KEPT_AS_ADF: the description of ENG-1 is reported as the document ...
+```
+
+**Read `format` before treating a body as markdown.** Quoting a body that came
+back as `adf` as if it were prose hands somebody a JSON document. The text the
+reader sees is inside it, in `text` nodes; the colour or underline that kept it
+there is in `marks`.
+
+A TSV listing (`issue comment list`, `issue activity` by default) has no column
+for `format`, so it refuses such a body with `ADF_UNREPRESENTABLE` instead. Pass
+`--format json` and the same body comes back as the document.
 
 ## `text ~` is stemmed, unranked, and silent about stop words
 

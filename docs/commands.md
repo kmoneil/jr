@@ -1686,10 +1686,12 @@ Exit codes: `0` OK, `1` ERROR, `2` USAGE, `3` PARTIAL, `4` AUTH, `5` NOT_FOUND, 
 Returns the comments on an issue, oldest first.
 
 Data Center serves wiki markup, which is carried through unchanged. Cloud
-serves an Atlassian Document Format document, which is converted to markdown —
-losslessly, or not at all: a body holding something markdown cannot represent
-is an error naming it rather than an approximation. --raw-body emits the
-document itself. The format attribute says which you have.
+serves an Atlassian Document Format document, which is converted to markdown
+losslessly or not at all. Under --format xml, json or yaml a body markdown
+cannot represent comes back as the document Jira sent, with format="adf" and a
+BODY_KEPT_AS_ADF warning naming it. A TSV column has no room to say a body is
+a document, so the default TSV refuses such a body by name. --raw-body emits
+every body as the document. The format attribute says which you have.
 
 A restricted comment carries the role or group it is limited to. That is worth
 reading before quoting one: a comment that looks public in a list may not be.
@@ -1983,10 +1985,12 @@ Returns a single issue with its description, resolution, components, and fix
 versions — the fields worth fetching one issue at a time.
 
 Data Center serves wiki markup, which is carried through unchanged. Cloud
-serves an Atlassian Document Format object, which is converted to markdown —
-losslessly, or not at all: a description holding something markdown cannot
-represent is an error naming it rather than an approximation. --raw-body emits
-the document itself. The format attribute says which you have.
+serves an Atlassian Document Format object, which is converted to markdown
+losslessly or not at all. A description holding something markdown cannot
+represent, such as coloured text, comes back as the document Jira sent, with
+format="adf" and a BODY_KEPT_AS_ADF warning naming the construct; it is never
+approximated. --raw-body emits every body as the document. The format
+attribute says which you have.
 
 --raw-field &lt;field> writes one field's stored bytes to stdout with no document
 around them, for a byte-exact read-modify-write. The output contract's
@@ -2751,8 +2755,10 @@ Started is when the work happened. Created is when somebody said so. They are
 often different, and summing the wrong one answers a different question.
 
 An entry's note follows the same rule every body does: wiki markup on Data
-Center is carried through, a Cloud document is converted to markdown or refused
-naming what stopped it, and --raw-body emits the document itself.
+Center is carried through, and a Cloud document is converted to markdown where
+markdown can hold it. One it cannot comes back as the document, format="adf",
+with a BODY_KEPT_AS_ADF warning, under --format xml, json or yaml, and is
+refused by name under the default TSV. --raw-body emits the document itself.
 
 Reading takes no write tag, so this is in every build.
 
