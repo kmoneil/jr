@@ -20,6 +20,77 @@ accident.
 
 Nothing yet.
 
+## [0.24.2] - 2026-12-07
+
+**Take this one if you read Cloud issues whose descriptions come from an
+issue template.** A description holding a single construct markdown cannot
+represent, most often a coloured heading, made `jr issue get` exit 2 with
+`ADF_UNREPRESENTABLE`, and the summary, status, parent and precondition were
+lost with it (issue 305). Reads now answer, with that one body reported as
+the document Jira sent and a warning saying so. No kind moved.
+
+### Fixed
+
+- **A body markdown cannot hold no longer costs the record.** On Cloud, a
+  description, comment or worklog note holding coloured text, underlined text
+  or another construct with no markdown spelling is reported exactly as Jira
+  stored it, with `format="adf"` on its element, the attribute `--raw-body`
+  and the write echo already set. Every other body in the same answer is
+  still markdown. This covers `issue get` in every format (with or without
+  `--with-comments`), and `issue list`, `issue comment list`,
+  `issue worklog list` and `issue activity` under `--format xml`, `json` or
+  `yaml` (PR 306).
+- **Each body kept that way carries a `BODY_KEPT_AS_ADF` warning** on stderr,
+  naming the body, the construct and where it sits, so a caller expecting
+  markdown is told rather than left to notice. The message reads:
+
+  ```text
+  the description of ENG-1 is reported as the document Jira sent, format="adf": the document contains coloured text, which markdown cannot represent, at doc > heading > text
+  ```
+
+  It is written only for a body the command prints: `issue activity` decodes
+  bodies its filters and `--limit` then discard, and those are not warned
+  about. `--raw-body` asks for every body as the document, so it warns about
+  none. The `comment add` and `worklog add` echo already reported such a body
+  as the document, and now warns as well.
+- **`issue activity --no-body` no longer refuses over a body it does not
+  print.**
+
+### Changed
+
+- **Two places still refuse, with a remedy that works there.** A TSV
+  collection that writes bodies as a column (`issue comment list`,
+  `issue worklog list`, `issue activity`, and `issue list` with
+  `--field description` or `--with-comments`) cannot say a cell is a document
+  rather than markdown, so it still exits 2 with `ADF_UNREPRESENTABLE`; the
+  remedy now names `--format xml`, `json` or `yaml`, and no longer names
+  `--raw-body`, which `issue list` does not declare. `issue activity
+  --body-chars` still refuses in every format, because a document cut short
+  is not a document; the remedy now says to drop the bound.
+- **The `ADF_UNREPRESENTABLE` remedy says what `--raw-body` leaves alone**:
+  it emits every body as the document Jira sent and changes nothing else in
+  the output.
+- A body Jira sends that is not a document jr can parse is still
+  `MALFORMED_ADF`, exit 9.
+
+### Documentation
+
+- `docs/troubleshooting.md` has entries for `ADF_UNREPRESENTABLE` and
+  `BODY_KEPT_AS_ADF`, and the skill's gotchas explain when a Cloud body comes
+  back as a document.
+
+### Output contract
+
+- No kind's schema version moves. `format="adf"` was already a declared
+  value of the body's `format` attribute.
+- **Priced a patch**, on three rows of the stability policy: accepting an
+  input that used to be refused (every read above that now answers), adding
+  a warning `code` (`BODY_KEPT_AS_ADF`), and rewording an error's `remedy`
+  with its `code` and exit unchanged (`ADF_UNREPRESENTABLE`). Nothing that
+  answered before now refuses. If you worked around the refusal by rerunning
+  with `--raw-body`, the first call now answers, and the `format` attribute
+  on each body says which form it is in.
+
 ## [0.24.1] - 2026-11-25
 
 **Take this one if you, or an agent, run `jr issue activity --user` across
@@ -4289,7 +4360,9 @@ recent enough to be worth reading.
   twenty comments as the whole thread.
 - `issue.activity` v1 and `issue.history` v1 are new.
 
-[unreleased]: https://github.com/kmoneil/jr/compare/v0.23.0...main
+[unreleased]: https://github.com/kmoneil/jr/compare/v0.24.2...main
+[0.24.2]: https://github.com/kmoneil/jr/releases/tag/v0.24.2
+[0.24.1]: https://github.com/kmoneil/jr/releases/tag/v0.24.1
 [0.24.0]: https://github.com/kmoneil/jr/releases/tag/v0.24.0
 [0.23.1]: https://github.com/kmoneil/jr/releases/tag/v0.23.1
 [0.23.0]: https://github.com/kmoneil/jr/releases/tag/v0.23.0
