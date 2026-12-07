@@ -68,6 +68,28 @@ func (e Event) boundBody(n int) Event {
 	return e
 }
 
+// activityBodyMode is collectionBodyMode with --body-chars taken into account.
+//
+// A bound cuts a body, and a document cut short is not a document, so under
+// --body-chars a body markdown cannot hold is refused in every format, as
+// --raw-body beside the flag is. The refusal says to drop the bound.
+//
+// --no-body writes no body at all, so there is nothing a TSV column could
+// misread, and a body that cannot be markdown is no reason to refuse a feed
+// that will not print it.
+func activityBodyMode(inv *registry.Invocation, out *render.Stream) BodyMode {
+	mode := collectionBodyMode(inv, out)
+	switch {
+	case mode == ModeRaw:
+		return mode
+	case inv.Flags.WasSet(bodyCharsFlag):
+		return ModeBounded
+	case inv.Flags.Bool(noBodyFlag):
+		return ModeFallback
+	}
+	return mode
+}
+
 // validateBodyChars refuses the three --body-chars invocations that could only
 // be answered by choosing for the caller.
 //

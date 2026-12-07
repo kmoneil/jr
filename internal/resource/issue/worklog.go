@@ -67,6 +67,9 @@ type Worklog struct {
 	Created    string
 	Comment    string
 	BodyFormat string
+	// kept is why Comment is the document rather than markdown, nil when it
+	// is not, and said on stderr when the worklog is written.
+	kept *errs.Error
 }
 
 type rawWorklog struct {
@@ -89,7 +92,7 @@ func (r rawWorklog) convert(mode BodyMode) (Worklog, error) {
 		return Worklog{}, err
 	}
 
-	comment, format, err := decodeDescription(r.Comment, mode)
+	comment, format, kept, err := decodeDescription(r.Comment, mode)
 	if err != nil {
 		return Worklog{}, err
 	}
@@ -98,6 +101,7 @@ func (r rawWorklog) convert(mode BodyMode) (Worklog, error) {
 		TimeSpent: r.TimeSpent, Seconds: r.TimeSpentSeconds,
 		Started: started, Created: created,
 		Comment: comment, BodyFormat: format,
+		kept: kept,
 	}, nil
 }
 
@@ -149,8 +153,10 @@ Started is when the work happened. Created is when somebody said so. They are
 often different, and summing the wrong one answers a different question.
 
 An entry's note follows the same rule every body does: wiki markup on Data
-Center is carried through, a Cloud document is converted to markdown or refused
-naming what stopped it, and --raw-body emits the document itself.
+Center is carried through, and a Cloud document is converted to markdown where
+markdown can hold it. One it cannot comes back as the document, format="adf",
+with a BODY_KEPT_AS_ADF warning, under --format xml, json or yaml, and is
+refused by name under the default TSV. --raw-body emits the document itself.
 
 Reading takes no write tag, so this is in every build.`),
 		Example: strings.Join([]string{
@@ -244,10 +250,11 @@ func (c *Client) ListWorklogs(
 func runWorklogList(
 	ctx context.Context, inv *registry.Invocation, out *render.Stream,
 ) (registry.StreamResult, error) {
-	client, err := readClientFor(ctx, inv, "issue worklog list")
+	client, err := readClientFor(ctx, inv, out, "issue worklog list")
 	if err != nil {
 		return registry.StreamResult{}, err
 	}
+	say := warnFor(inv)
 	pageSize, err := resolvePageSize(inv.Flags.Int("page-size"))
 	if err != nil {
 		return registry.StreamResult{}, err
@@ -261,7 +268,10 @@ func runWorklogList(
 			}
 			return page.Worklogs, page.Total, nil
 		},
-		func(w Worklog) *render.Node { return w.Node() })
+		func(w Worklog) *render.Node {
+			sayKept(say, worklogOwner(inv.Args[0], w.ID), w.kept)
+			return w.Node()
+		})
 }
 
 // WorklogListDoc renders worklogs as a document.

@@ -258,7 +258,7 @@ func (c *Client) ListLinks(ctx context.Context, key string) ([]Link, error) {
 func runLinkList(
 	ctx context.Context, inv *registry.Invocation, out *render.Stream,
 ) (registry.StreamResult, error) {
-	client, err := readClientFor(ctx, inv, "issue link list")
+	client, err := readClientFor(ctx, inv, out, "issue link list")
 	if err != nil {
 		return registry.StreamResult{}, err
 	}
@@ -404,9 +404,11 @@ func unknownLinkType(types []LinkType, phrase string) error {
 		WithRemedy("pass the phrase that reads correctly between your two issues")
 }
 
-// readClientFor is the opening every read verb in this package shares.
+// readClientFor is the opening every read verb in this package shares. Each of
+// them streams a collection, which is why it takes the stream and its bodies
+// follow collectionBodyMode.
 func readClientFor(
-	ctx context.Context, inv *registry.Invocation, command string,
+	ctx context.Context, inv *registry.Invocation, out *render.Stream, command string,
 ) (*Client, error) {
 	if inv.Jira == nil {
 		return nil, errs.Runtime("NO_SESSION", "%s has no connection to Jira", command)
@@ -417,7 +419,7 @@ func readClientFor(
 	}
 	return &Client{
 		Transport: conn, Site: info,
-		Body:       bodyMode(inv),
+		Body:       collectionBodyMode(inv, out),
 		BodyFormat: inv.Flags.String("body-format"),
 	}, nil
 }

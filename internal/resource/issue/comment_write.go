@@ -292,6 +292,7 @@ func runCommentAdd(ctx context.Context, inv *registry.Invocation) (*render.Doc, 
 	if err != nil {
 		return nil, err
 	}
+	sayKept(client.Warn, commentOwner(inv.Args[0], comment.ID), comment.kept)
 
 	return readBackPrecondition(ctx, inv, client, inv.Args[0],
 		"comment "+comment.ID+" was added to "+inv.Args[0],

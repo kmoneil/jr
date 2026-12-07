@@ -36,7 +36,9 @@ const (
 	// BodyWiki is Data Center's wiki markup, carried through unchanged.
 	BodyWiki = "wiki"
 	// BodyADF is Cloud's Atlassian Document Format, exactly as Jira sent it.
-	// Only --raw-body produces this.
+	// --raw-body produces it for every body. Without the flag it is what a
+	// body markdown cannot hold comes back as, beside the BODY_KEPT_AS_ADF
+	// warning, wherever the output has a format attribute to say so.
 	BodyADF = "adf"
 	// BodyMarkdown is a Cloud document converted by internal/adf. The
 	// conversion is lossless or it fails, so a body reported as markdown holds
@@ -46,18 +48,40 @@ const (
 
 // BodyMode says how a Cloud body is reported.
 //
-// The zero value converts, because that is the useful answer and the one a
-// caller who did not think about it should get. Asking for the document itself
-// is the deliberate act.
+// The zero value converts or refuses, because a body with nothing beside it
+// to say which format it is in has to be markdown or nothing. A read sets
+// ModeFallback wherever a format attribute travels with the body, which is
+// every read except a TSV collection. Asking for the document itself is the
+// deliberate act.
 type BodyMode int
 
 // Body modes.
 const (
 	// ModeMarkdown converts an ADF document to markdown, or fails naming the
 	// construct that stopped it.
+	//
+	// It is for a body nothing beside it can describe: a TSV column holds
+	// only text, so a document in it could not be told from markdown.
 	ModeMarkdown BodyMode = iota
 	// ModeRaw emits the document exactly as Jira sent it.
 	ModeRaw
+	// ModeFallback converts, and reports the document exactly as Jira sent
+	// it where markdown cannot hold it, recording why so the command can say
+	// so when it writes the record.
+	//
+	// Issue 305: a coloured heading from an issue template refused the whole
+	// of `issue get`, summary, status and precondition included, for a value
+	// the tool held exactly and could have reported. The document is not an
+	// approximation, and the format attribute says which one came back.
+	//
+	// Only a refusal of the conversion falls back. A document this tool cannot
+	// parse at all is MALFORMED_ADF still, because it may not be a document.
+	ModeFallback
+	// ModeBounded converts or refuses, like ModeMarkdown, and is set by
+	// --body-chars: a cut document is not a document, so a body that cannot be
+	// markdown cannot be bounded either. It differs only in what the refusal
+	// tells the caller to do.
+	ModeBounded
 	// ModeEcho converts, and reports the document itself rather than failing.
 	//
 	// Only a write's echo uses it, and only because the write already
@@ -92,11 +116,15 @@ type Issue struct {
 	// identically.
 	Description string
 	// BodyFormat names the markup Description is in: wiki, markdown, or adf.
-	BodyFormat  string
-	Resolution  string
-	Parent      string
-	Components  []string
-	FixVersions []string
+	BodyFormat string
+	// descriptionKept is why Description is the document rather than
+	// markdown, and nil when it is not. Unexported because it is said on
+	// stderr when the record is written, never in the record.
+	descriptionKept *errs.Error
+	Resolution      string
+	Parent          string
+	Components      []string
+	FixVersions     []string
 	// Extra holds fields the caller asked for with --field that this package
 	// has no native shape for. They are carried through rather than dropped:
 	// a field that was fetched and then discarded is a flag that did nothing.
@@ -425,7 +453,8 @@ func (r rawIssue) convert(mode BodyMode) (Issue, error) {
 	for _, v := range r.Fields.FixVersions {
 		out.FixVersions = append(out.FixVersions, v.Name)
 	}
-	out.Description, out.BodyFormat, err = decodeDescription(r.Fields.Description, mode)
+	out.Description, out.BodyFormat, out.descriptionKept, err = decodeDescription(
+		r.Fields.Description, mode)
 	if err != nil {
 		return Issue{}, err
 	}
@@ -441,12 +470,15 @@ func (r rawIssue) convert(mode BodyMode) (Issue, error) {
 // markdown unless the caller asked for the document itself.
 //
 // The format attribute names what the caller got either way, so nothing has to
-// be guessed from the shape of the text.
-func decodeDescription(raw json.RawMessage, mode BodyMode) (text, format string, err error) {
+// be guessed from the shape of the text. kept is why a Cloud body came back as
+// the document under ModeFallback or ModeEcho, and nil for every other body.
+func decodeDescription(
+	raw json.RawMessage, mode BodyMode,
+) (text, format string, kept *errs.Error, err error) {
 	trimmed := strings.TrimSpace(string(raw))
 	switch {
 	case trimmed == "" || trimmed == "null":
-		return "", "", nil
+		return "", "", nil, nil
 	case trimmed[0] == '"':
 		var s string
 		if err := json.Unmarshal(raw, &s); err != nil {
@@ -455,35 +487,58 @@ func decodeDescription(raw json.RawMessage, mode BodyMode) (text, format string,
 			// "cannot happen" is a claim, and returning the undecoded bytes as
 			// if they were the markup would make a broken body look like a
 			// body with quotes in it.
-			return "", "", errs.Remote("MALFORMED_BODY",
+			return "", "", nil, errs.Remote("MALFORMED_BODY",
 				"Jira returned a body this tool cannot read").
 				Wrap(err)
 		}
-		return s, BodyWiki, nil
+		return s, BodyWiki, nil, nil
 	case mode == ModeRaw:
-		return trimmed, BodyADF, nil
+		return trimmed, BodyADF, nil, nil
 	}
 
 	doc, err := adf.Parse(raw)
 	if err != nil {
 		if mode == ModeEcho {
-			return trimmed, BodyADF, nil
+			return trimmed, BodyADF, errs.Coerce(err), nil
 		}
-		return "", "", err
+		return "", "", nil, err
 	}
 	markdown, err := adf.ToMarkdown(doc)
 	if err != nil {
-		if mode == ModeEcho {
-			return trimmed, BodyADF, nil
+		if mode == ModeEcho || mode == ModeFallback {
+			return trimmed, BodyADF, errs.Coerce(err), nil
 		}
-		return "", "", err
+		return "", "", nil, refuseBody(mode, err)
 	}
 	// A document that held nothing but empty paragraphs converts to no text,
 	// and no text is no description — the same answer an absent field gives.
 	if markdown == "" {
-		return "", "", nil
+		return "", "", nil, nil
 	}
-	return markdown, BodyMarkdown, nil
+	return markdown, BodyMarkdown, nil, nil
+}
+
+// refuseBody is the conversion's refusal with a remedy for the mode that made
+// it a refusal rather than a fallback.
+//
+// The converter's own remedy cannot know which that was, and the two answers
+// differ: under TSV the way out is a format with an attribute to carry the
+// document's format, and under --body-chars it is dropping the bound, since
+// --raw-body is refused beside it. Neither names --raw-body as the answer,
+// because `issue list` reaches here and does not declare it.
+func refuseBody(mode BodyMode, err error) error {
+	refusal := errs.Coerce(err)
+	if refusal.Code != adf.UnrepresentableCode {
+		return err
+	}
+	if mode == ModeBounded {
+		return refusal.WithRemedy("--body-chars cannot cut a document, so drop it; " +
+			"a body like this one then comes back whole as the document Jira sent, " +
+			`format="adf", under --format xml, json or yaml`)
+	}
+	return refusal.WithRemedy("a TSV column cannot say which format a body is in; " +
+		"--format xml, json or yaml reports a body like this one as the document " +
+		`Jira sent, format="adf", and the rest as markdown`)
 }
 
 // decodeIssues converts a page of raw issues. extras names the fields the

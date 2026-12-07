@@ -149,14 +149,24 @@ func settle(doc Node, md string) string {
 	return first
 }
 
+// UnrepresentableCode is the code of every refusal ToMarkdown makes, exported
+// so a caller can tell the conversion's refusal from a document it could not
+// parse, which is MALFORMED_ADF and a different fact.
+const UnrepresentableCode = "ADF_UNREPRESENTABLE"
+
 // unrepresentable is the one refusal in this file, so every construct markdown
 // cannot hold reports the same way and points at the same escape hatch.
+//
+// The remedy says what the flag leaves alone as well as what it changes,
+// because issue 305's caller could not tell from "emits the document" that a
+// rerun would bring back the summary, status and precondition it had lost.
 func unrepresentable(where, what string, args ...any) *errs.Error {
-	return errs.Usage("ADF_UNREPRESENTABLE",
+	return errs.Usage(UnrepresentableCode,
 		"the document contains %s, which markdown cannot represent",
 		fmt.Sprintf(what, args...)).
 		WithDetail("at %s", where).
-		WithRemedy("--raw-body emits the document exactly as Jira sent it")
+		WithRemedy("--raw-body emits every body as the document Jira sent " +
+			"and changes nothing else in the output")
 }
 
 // blockList converts a run of block nodes. An empty block is dropped rather

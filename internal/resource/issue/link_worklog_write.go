@@ -414,6 +414,7 @@ func runWorklogAdd(ctx context.Context, inv *registry.Invocation) (*render.Doc, 
 	if err != nil {
 		return nil, err
 	}
+	sayKept(client.Warn, worklogOwner(inv.Args[0], logged.ID), logged.kept)
 
 	return readBackPrecondition(ctx, inv, client, inv.Args[0],
 		"worklog "+logged.ID+" was added to "+inv.Args[0],

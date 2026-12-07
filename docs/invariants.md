@@ -747,7 +747,20 @@ do not catch, add the test in the same change and cite it here.
   one.
   **Enforced by:** `TestBodyCharsCutsALongBodyAndSaysSo`,
   `TestBodyCharsCountsCharacters`, `TestBodyCharsLeavesAShortBodyWhole`,
-  `TestBodyCharsAddsALengthColumnInTSV`, `TestBodyCharsRefusesWhatItCannotHonor`.
+  `TestBodyCharsAddsALengthColumnInTSV`, `TestBodyCharsRefusesWhatItCannotHonor`,
+  `TestTheFeedRefusesOnlyWhereABodyCannotBeWritten`.
+- **A Cloud body markdown cannot hold is the document, labelled, or nothing.**
+  It is reported exactly as Jira sent it, with `format="adf"` on its element and
+  a `BODY_KEPT_AS_ADF` warning naming it, and the rest of the record is
+  untouched: issue 305 lost an `issue get`'s summary, status and precondition to
+  one coloured heading. Where nothing beside the body could say it is a
+  document, a TSV column, it is refused with `ADF_UNREPRESENTABLE` rather than
+  written where it would be read as markdown. The warning is written for a body
+  that reaches the output and for no other, since `issue activity` decodes
+  bodies its filters then discard.
+  **Enforced by:** `TestAColouredHeadingNoLongerCostsTheRecord`,
+  `TestATSVColumnStillRefusesADocument`, `TestAStructuredListCarriesTheDocument`,
+  `TestTheFeedWarnsOnlyAboutBodiesItWrites`.
 - **A field the server did not send is absent, not defaulted.** A `bool` cannot
   hold "not said", so `hasScreen` and `isPrivate` are `*bool` and the attribute
   is written only when the server sent one. An absence needs a documented

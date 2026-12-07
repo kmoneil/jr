@@ -1,0 +1,62 @@
+{
+  "deployment": "cloud",
+  "source": "recorded",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/issue/AGL-21",
+        "query": "fields=summary%2Cstatus%2Cassignee%2Creporter%2Cpriority%2Cissuetype%2Cproject%2Ccreated%2Cupdated%2Clabels%2Cdescription%2Cresolution%2Cparent%2Ccomponents%2CfixVersions"
+      },
+      "response": {
+        "status": 200,
+        "header": {
+          "Content-Type": [
+            "application/json;charset=UTF-8"
+          ],
+          "Ratelimit": [
+            "\"jira-burst-based\";r=149;t=1"
+          ],
+          "Ratelimit-Policy": [
+            "\"jira-burst-based\";q=150;w=1"
+          ],
+          "X-Ratelimit-Limit": [
+            "150"
+          ],
+          "X-Ratelimit-Remaining": [
+            "149"
+          ]
+        },
+        "body": "{\"expand\":\"renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations\",\"id\":\"10167\",\"self\":\"https://recorded.invalid/rest/api/3/issue/10167\",\"key\":\"AGL-21\",\"fields\":{\"summary\":\"Coloured heading probe (issue 305)\",\"issuetype\":{\"self\":\"https://recorded.invalid/rest/api/3/issuetype/10014\",\"id\":\"10014\",\"description\":\"\",\"iconUrl\":\"https://recorded.invalid/avatar\",\"name\":\"Task\",\"subtask\":false,\"avatarId\":10318,\"hierarchyLevel\":0},\"components\":[],\"created\":\"2026-12-07T06:50:22.426-0600\",\"description\":{\"type\":\"doc\",\"version\":1,\"content\":[{\"type\":\"heading\",\"attrs\":{\"level\":3},\"content\":[{\"type\":\"text\",\"text\":\"User Story\",\"marks\":[{\"type\":\"textColor\",\"attrs\":{\"color\":\"#0747a6\"}}]}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"body\"}]}]},\"project\":{\"self\":\"https://recorded.invalid/rest/api/3/project/10002\",\"id\":\"10002\",\"key\":\"AGL\",\"name\":\"Agile fixtures\",\"projectTypeKey\":\"software\",\"simplified\":false,\"avatarUrls\":{\"48x48\":\"https://recorded.invalid/avatar\",\"24x24\":\"https://recorded.invalid/avatar\",\"16x16\":\"https://recorded.invalid/avatar\",\"32x32\":\"https://recorded.invalid/avatar\"},\"projectCategory\":{\"self\":\"https://recorded.invalid/rest/api/3/projectCategory/10001\",\"id\":\"10001\",\"description\":\"The platform teams\",\"name\":\"Platform\"}},\"reporter\":{\"self\":\"https://recorded.invalid/rest/api/3/user?accountId=000000%3A00000000-0000-0000-0000-000000000000\",\"accountId\":\"000000:00000000-0000-0000-0000-000000000000\",\"emailAddress\":\"ada@example.invalid\",\"avatarUrls\":{\"48x48\":\"https://recorded.invalid/avatar\",\"24x24\":\"https://recorded.invalid/avatar\",\"16x16\":\"https://recorded.invalid/avatar\",\"32x32\":\"https://recorded.invalid/avatar\"},\"displayName\":\"Ada Lovelace\",\"active\":true,\"timeZone\":\"America/Chicago\",\"accountType\":\"atlassian\"},\"fixVersions\":[],\"priority\":{\"self\":\"https://recorded.invalid/rest/api/3/priority/3\",\"iconUrl\":\"https://recorded.invalid/images/icons/priorities/medium_new.svg\",\"name\":\"Medium\",\"id\":\"3\"},\"resolution\":null,\"labels\":[],\"assignee\":null,\"updated\":\"2026-12-07T06:50:37.228-0600\",\"status\":{\"self\":\"https://recorded.invalid/rest/api/3/status/10008\",\"description\":\"\",\"iconUrl\":\"https://recorded.invalid/images/icons/statuses/generic.png\",\"name\":\"To Do\",\"id\":\"10008\",\"statusCategory\":{\"self\":\"https://recorded.invalid/rest/api/3/statuscategory/2\",\"id\":2,\"key\":\"new\",\"colorName\":\"blue-gray\",\"name\":\"To Do\"}}}}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/rest/api/3/issue/AGL-21/comment",
+        "query": "maxResults=50\u0026orderBy=created\u0026startAt=0"
+      },
+      "response": {
+        "status": 200,
+        "header": {
+          "Content-Type": [
+            "application/json;charset=UTF-8"
+          ],
+          "Ratelimit": [
+            "\"jira-burst-based\";r=99;t=1"
+          ],
+          "Ratelimit-Policy": [
+            "\"jira-burst-based\";q=100;w=1"
+          ],
+          "X-Ratelimit-Limit": [
+            "100"
+          ],
+          "X-Ratelimit-Remaining": [
+            "99"
+          ]
+        },
+        "body": "{\"startAt\":0,\"maxResults\":50,\"total\":1,\"comments\":[{\"self\":\"https://recorded.invalid/rest/api/3/issue/10167/comment/10537\",\"id\":\"10537\",\"author\":{\"self\":\"https://recorded.invalid/rest/api/3/user?accountId=000000%3A00000000-0000-0000-0000-000000000000\",\"accountId\":\"000000:00000000-0000-0000-0000-000000000000\",\"emailAddress\":\"ada@example.invalid\",\"avatarUrls\":{\"48x48\":\"https://recorded.invalid/avatar\",\"24x24\":\"https://recorded.invalid/avatar\",\"16x16\":\"https://recorded.invalid/avatar\",\"32x32\":\"https://recorded.invalid/avatar\"},\"displayName\":\"Ada Lovelace\",\"active\":true,\"timeZone\":\"America/Chicago\",\"accountType\":\"atlassian\"},\"body\":{\"type\":\"doc\",\"version\":1,\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"plain then \"},{\"type\":\"text\",\"text\":\"red\",\"marks\":[{\"type\":\"textColor\",\"attrs\":{\"color\":\"#ff5630\"}}]}]}]},\"updateAuthor\":{\"self\":\"https://recorded.invalid/rest/api/3/user?accountId=000000%3A00000000-0000-0000-0000-000000000000\",\"accountId\":\"000000:00000000-0000-0000-0000-000000000000\",\"emailAddress\":\"ada@example.invalid\",\"avatarUrls\":{\"48x48\":\"https://recorded.invalid/avatar\",\"24x24\":\"https://recorded.invalid/avatar\",\"16x16\":\"https://recorded.invalid/avatar\",\"32x32\":\"https://recorded.invalid/avatar\"},\"displayName\":\"Ada Lovelace\",\"active\":true,\"timeZone\":\"America/Chicago\",\"accountType\":\"atlassian\"},\"created\":\"2026-12-07T06:50:31.987-0600\",\"updated\":\"2026-12-07T06:50:31.987-0600\",\"jsdPublic\":true}]}"
+      }
+    }
+  ]
+}

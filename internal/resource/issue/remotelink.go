@@ -221,7 +221,7 @@ func (c *Client) ListRemoteLinks(ctx context.Context, key string) ([]RemoteLink,
 func runRemoteLinkList(
 	ctx context.Context, inv *registry.Invocation, out *render.Stream,
 ) (registry.StreamResult, error) {
-	client, err := readClientFor(ctx, inv, "issue remotelink list")
+	client, err := readClientFor(ctx, inv, out, "issue remotelink list")
 	if err != nil {
 		return registry.StreamResult{}, err
 	}
