@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/kmoneil/jr/internal/adf"
 	"github.com/kmoneil/jr/internal/errs"
@@ -362,23 +361,10 @@ func (u *rawUser) convert() User {
 	return User{ID: id, Display: u.DisplayName}
 }
 
-// normalizeTime converts a Jira timestamp to RFC 3339 in UTC.
-//
-// A timestamp that cannot be parsed is an error rather than a value passed
-// through. Emitting whatever arrived would mean the output format depends on
-// the server, and a consumer that parsed the documented shape would break on a
-// row rather than on a request — which is much harder to notice.
+// normalizeTime converts a timestamp Jira served to RFC 3339 in UTC, or
+// refuses it: see site.NormalizeTime, which the sprint resource shares.
 func normalizeTime(field, value string) (string, error) {
-	if value == "" {
-		return "", nil
-	}
-	if t, ok := site.ParseTime(value); ok {
-		return t.Format(time.RFC3339), nil
-	}
-	return "", errs.Remote("MALFORMED_TIMESTAMP",
-		"Jira returned a %s timestamp this tool cannot parse", field).
-		WithDetail("%q", value).
-		WithRemedy("report this: the timestamp format changed")
+	return site.NormalizeTime(field, value)
 }
 
 // normalizeCategory maps Jira's status category key onto a stable name.

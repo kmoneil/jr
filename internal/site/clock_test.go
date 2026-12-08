@@ -1,6 +1,7 @@
 package site_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,56 @@ func TestEveryLayoutJiraSendsIsRead(t *testing.T) {
 
 	if _, ok := site.ParseTime("last Tuesday"); ok {
 		t.Error("ParseTime accepted something that is not a timestamp")
+	}
+}
+
+// TestATimestampOutsideRFC3339sYearsIsRefusedAsJirasValue is issue 307. Each
+// of these parses, and an offset carries each one past 9999 or before 0000 in
+// UTC, where RFC 3339 has no spelling. Formatted anyway they reached the
+// writer, which refused them as SCHEMA_VIOLATION, a bug report about this tool
+// for a date Jira holds.
+func TestATimestampOutsideRFC3339sYearsIsRefusedAsJirasValue(t *testing.T) {
+	for _, value := range []string{
+		"9999-12-31T0:01:00-2359",
+		"9999-12-31T23:00:00.000-0500",
+		"0000-01-01T00:00:00.000+0001",
+		"0000-01-01T00:00:00+00:01",
+	} {
+		got, err := site.NormalizeTime("endDate", value)
+		if err == nil {
+			t.Errorf("NormalizeTime(%q) = %q, want MALFORMED_TIMESTAMP", value, got)
+			continue
+		}
+		e := requireCode(t, err, "MALFORMED_TIMESTAMP")
+		if !strings.Contains(e.Message, "endDate") || !strings.Contains(e.Detail, value) {
+			t.Errorf("the refusal does not name the field and the value: %s; %s",
+				e.Message, e.Detail)
+		}
+		if strings.Contains(e.Remedy, "format changed") {
+			t.Errorf("the remedy blames the format for a value that parsed: %s", e.Remedy)
+		}
+	}
+}
+
+// TestTheEndsOfRFC3339sYearsAreStillWritten keeps the check from being one
+// year too eager: an instant inside 0000 to 9999 in UTC is written, however
+// close to the edge, and whatever offset brought it there.
+func TestTheEndsOfRFC3339sYearsAreStillWritten(t *testing.T) {
+	for value, want := range map[string]string{
+		"9999-12-31T23:59:59Z":         "9999-12-31T23:59:59Z",
+		"9999-12-31T23:59:59.000+0100": "9999-12-31T22:59:59Z",
+		"0000-01-01T00:00:00Z":         "0000-01-01T00:00:00Z",
+		"0000-01-01T00:00:00.000-0100": "0000-01-01T01:00:00Z",
+		"":                             "",
+	} {
+		got, err := site.NormalizeTime("endDate", value)
+		if err != nil {
+			t.Errorf("NormalizeTime(%q) refused: %v", value, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("NormalizeTime(%q) = %q, want %q", value, got, want)
+		}
 	}
 }
 

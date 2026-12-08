@@ -35,6 +35,11 @@ func FuzzNormalizeTimeIsExactOrRefuses(f *testing.F) {
 		"2026-02-30T00:00:00Z",
 		"2026-07-01T09:00:00.000-2400",
 		"\x00",
+		// The nightly's find of 2026-12-07 (issue 307), kept in the corpus as
+		// well: parseable, and an offset away from year 10000 in UTC, which
+		// RFC 3339 cannot write. Its mirror lands in year -1.
+		"9999-12-31T0:01:00-2359",
+		"0000-01-01T00:00:00.000+0001",
 	} {
 		f.Add(seed)
 	}

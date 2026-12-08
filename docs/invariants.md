@@ -441,6 +441,18 @@ do not catch, add the test in the same change and cite it here.
   a reading of the literal that does not use the code under test.
   **Enforced by:** `TestEveryMinuteBoundHoldsTheInstantAndNamesOneReading`,
   `TestAWindowFloorNeverNamesAMinuteThatHappensTwice`.
+- **A timestamp Jira sends is written as RFC 3339 in UTC or refused as
+  `MALFORMED_TIMESTAMP`, never as the server spelled it and never as a year RFC
+  3339 cannot write.** Both deployments send an offset with no colon, which no
+  RFC 3339 parser reads, and an instant within an offset of either end of 0000
+  to 9999 lands outside those years in UTC. The nightly fuzz found the second on
+  2026-12-07 (issue 307): `9999-12-31T0:01:00-2359` came out as
+  `10000-01-01T00:00:00Z`. One function in `internal/site` does it for every
+  resource, so the check cannot reach one and miss another, which the sprint
+  resource's own copy of the layouts would have.
+  **Enforced by:** `FuzzNormalizeTimeIsExactOrRefuses`,
+  `TestATimestampOutsideRFC3339sYearsIsRefusedAsJirasValue`,
+  `TestTheEndsOfRFC3339sYearsAreStillWritten`.
 - **A zone changes how a timestamp is spelled, never which instant it names,
   and never the document.** `--tz` is applied by the writer, to the values a
   kind's schema declares a `timestamp`, on a copy. What a resource builds is

@@ -1346,6 +1346,29 @@ would never be reported and never asked for again. This says the site answered
 that endpoint without a `serverTime`. There is no fallback to the local clock,
 which would be the guess the whole design exists to avoid.
 
+### `MALFORMED_TIMESTAMP`
+
+Jira sent a timestamp this tool cannot write as RFC 3339 in UTC, the one
+spelling it prints. Exit 9. The message names the field and the detail carries
+the value as Jira sent it. There are two causes.
+
+The message says **cannot parse** when the value is in no form either
+deployment sends. That is a change on the server's side, and worth reporting.
+
+The message names **a year** when the value parsed and its instant falls
+outside 0000 to 9999 in UTC, where RFC 3339 has no spelling. That is a date at
+the very edge of the calendar, usually a `9999-12-31` meaning "never", on a site
+whose timestamps carry an offset that moves it across the edge:
+
+```console
+$ jr sprint get 42
+# → MALFORMED_TIMESTAMP: Jira's endDate timestamp falls in year 10000 in
+#   UTC, and RFC 3339 writes only the years 0000 to 9999
+#   ("9999-12-31T23:00:00.000-0500")
+```
+
+Correct the date in Jira. A date a day short of the edge is written normally.
+
 ### `INVALID_CA_BUNDLE`
 
 The site is behind a TLS-intercepting proxy and the bundle you pointed at cannot
