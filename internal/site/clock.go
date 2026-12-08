@@ -43,6 +43,45 @@ func ParseTime(value string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// NormalizeTime converts a timestamp Jira sent to RFC 3339 in UTC, the one
+// spelling this tool writes an instant in, or refuses it as
+// MALFORMED_TIMESTAMP. field names the value in the refusal.
+//
+// Empty stays empty: a timestamp nobody set is not the year 1. Nothing is ever
+// passed through as the server spelled it, because then the output format
+// would depend on which Jira answered, and a consumer that parsed the
+// documented shape would break on a row rather than on a request.
+//
+// Parsing is not enough. RFC 3339 writes a year in four digits, and an instant
+// within an offset of either end of 0000 to 9999 lands outside them in UTC.
+// Data Center writes a timestamp in the server's own zone, so a 9999-12-31
+// sentinel on an instance west of UTC arrives as 10000-01-01 here. Formatting
+// it anyway wrote `10000-01-01T00:00:00Z`, which time.RFC3339 cannot read
+// back, and the writer then refused it as SCHEMA_VIOLATION: a report of a bug
+// in this tool, for a date Jira holds (issue 307). Refusing it here names
+// Jira's value instead.
+func NormalizeTime(field, value string) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+	t, ok := ParseTime(value)
+	if !ok {
+		return "", errs.Remote("MALFORMED_TIMESTAMP",
+			"Jira returned a %s timestamp this tool cannot parse", field).
+			WithDetail("%q", value).
+			WithRemedy("report this: the timestamp format changed")
+	}
+	if year := t.Year(); year < 0 || year > 9999 {
+		return "", errs.Remote("MALFORMED_TIMESTAMP",
+			"Jira's %s timestamp falls in year %d in UTC, "+
+				"and RFC 3339 writes only the years 0000 to 9999", field, year).
+			WithDetail("%q", value).
+			WithRemedy("correct the date in Jira: no spelling of that instant " +
+				"is one this tool can write")
+	}
+	return t.Format(time.RFC3339), nil
+}
+
 // ServerStatus is what one serverInfo response says about the site's own state:
 // the clock it is keeping, and what it will admit about throttling.
 //

@@ -16,7 +16,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/kmoneil/jr/internal/buildinfo"
 	"github.com/kmoneil/jr/internal/errs"
@@ -152,43 +151,15 @@ func (r rawSprint) convert() (Sprint, error) {
 	return out, nil
 }
 
-// jiraTimeLayouts are the timestamp formats the agile API serves.
+// normalizeTime converts a sprint date the agile API served to RFC 3339 in
+// UTC, or refuses it: see site.NormalizeTime.
 //
-// The first is what Data Center sends and the second is what Cloud sends, and
-// neither is RFC 3339: Data Center writes the offset without a colon, which
-// time.RFC3339 refuses. Parsing only one of them would leave every sprint date
-// on the other deployment reported as an error or, worse, as empty.
-//
-// This is copied rather than shared with the issue resource because resources
-// never import each other. Duplicating twenty bytes of layout string is the
-// price of each resource compiling on its own.
-var jiraTimeLayouts = []string{
-	"2006-01-02T15:04:05.000-0700",
-	"2006-01-02T15:04:05.999-0700",
-	"2006-01-02T15:04:05-0700",
-	time.RFC3339Nano,
-	time.RFC3339,
-}
-
-// normalizeTime converts a Jira timestamp to RFC 3339 in UTC.
-//
-// A timestamp that cannot be parsed is an error rather than a value passed
-// through. Emitting whatever arrived would make the output format depend on the
-// server, and a consumer that parsed the documented shape would break on a row
-// rather than on a request — which is much harder to notice.
+// This held its own copy of the layouts once, on the grounds that resources
+// never import each other. internal/site is not a resource, and the copy is
+// how the year check of issue 307 would have reached one package and not the
+// other.
 func normalizeTime(field, value string) (string, error) {
-	if value == "" {
-		return "", nil
-	}
-	for _, layout := range jiraTimeLayouts {
-		if t, err := time.Parse(layout, value); err == nil {
-			return t.UTC().Format(time.RFC3339), nil
-		}
-	}
-	return "", errs.Remote("MALFORMED_TIMESTAMP",
-		"Jira returned a %s this tool cannot parse", field).
-		WithDetail("%q", value).
-		WithRemedy("report this: the timestamp format changed")
+	return site.NormalizeTime(field, value)
 }
 
 // Node renders one sprint.

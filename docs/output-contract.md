@@ -1319,6 +1319,17 @@ recorded Data Center and as `2026-08-06T11:30:39.194-0500` from a recorded Cloud
 site — an offset with no colon in both, differing in the zone it names and not
 in the spelling. Normalizing here is what makes them one shape.
 
+**A timestamp RFC 3339 cannot write is refused, not respelled.** RFC 3339 writes
+a year in four digits, so an instant has to fall between 0000 and 9999 in UTC.
+Jira can hold one that does not: a `9999-12-31` meaning "never", on a site whose
+timestamps carry an offset west of UTC, arrives as
+`9999-12-31T23:00:00.000-0500`, which is `10000-01-01T04:00:00Z`. Any timestamp
+Jira sends that converts outside those years is refused as
+`MALFORMED_TIMESTAMP`, exit 9, naming the field and carrying the value as sent
+(issue 307), the way a value in no form Jira sends already was. Before, one
+that was printed reached the writer as a five-digit year and was refused there
+as `SCHEMA_VIOLATION`, which blames this tool for a date Jira holds.
+
 Every date a caller **sends** is evaluated by Jira, in the timezone on the
 **Jira account's profile**. Not UTC, and not the clock of the machine running
 `jr`, which has no way to tell the server what it is. This applies to
