@@ -361,7 +361,18 @@ feed about recent work is the wrong twenty, so an issue with more than that
 costs one further request to read them properly. Cloud bounds the changelog it
 inlines at 40 saves and reports how many it holds, so an issue with more costs
 one further request too, which reads up to a hundred. Anything still clipped is
-reported: the run exits 3 and the rows say which issue and which source.
+reported: the run exits 3 and the warning lists each one under clipped, naming
+the issue, the source, how much of it was read, and the command that reads it
+whole. The rows cannot say it, because an issue with a clipped thread need not
+hold a single event that passed the filters.
+
+A source is clipped only where something inside the window could be missing.
+Cloud's twenty comments are the newest twenty, and the changelog read past a
+hundred saves is the newest hundred, so when the oldest entry held is already
+before --since, everything the server left out is older still and the window
+excludes it: that is a complete answer and exits 0. Worklogs are the exception,
+because they arrive oldest first and are dated by when the work started, which
+a person sets.
 
 **--user matches the account an event is recorded against, which is not always
 the person who did the work.** Jira attributes an event to whoever wrote it, and
@@ -770,7 +781,7 @@ func runActivity(
 
 	var (
 		events  []Event
-		clipped bool
+		clipped []render.Clip
 		read    int
 	)
 	result, err := client.ListStream(ctx, ListOptions{
@@ -787,9 +798,7 @@ func runActivity(
 		if err != nil {
 			return err
 		}
-		if short {
-			clipped = true
-		}
+		clipped = append(clipped, short...)
 		events = append(events, got...)
 		read += len(page)
 		inv.Progress.Update(read, total)
@@ -841,8 +850,10 @@ func runActivity(
 		return registry.StreamResult{
 			Complete: false, StoppedBy: render.StopLimit, Total: len(events),
 		}, nil
-	case clipped:
-		return registry.StreamResult{Complete: false, PartialElement: "event"}, nil
+	case len(clipped) > 0:
+		return registry.StreamResult{
+			Complete: false, PartialElement: "event", Clipped: clipped,
+		}, nil
 	}
 	return registry.StreamResult{Complete: true}, nil
 }
@@ -850,29 +861,116 @@ func runActivity(
 // eventsForPage turns one page of issues into the events the caller asked for,
 // topping up the worklogs and the changelog that the projections cut off.
 //
-// It reports whether anything is still missing after that. Comments are the
-// one source with no second request here, and are reported rather than
-// resolved: `issue comment list` is the command for those, so a clipped Cloud
-// thread makes the run incomplete rather than costing another round trip per
-// issue.
+// It reports what is still missing after that, one entry for each source of
+// each issue. Comments are the one source with no second request here, and
+// are reported rather than resolved: `issue comment list` is the command for
+// those, so a clipped Cloud thread makes the run incomplete rather than
+// costing another round trip per issue.
 func eventsForPage(
 	ctx context.Context, client *Client, page []Issue, want activityWant,
-) ([]Event, bool, error) {
-	var short bool
+) ([]Event, []render.Clip, error) {
+	var short []render.Clip
 	var events []Event
 	for _, i := range page {
-		clipped, err := topUpIssue(ctx, client, &i)
-		if err != nil {
-			return nil, false, err
+		if err := topUpIssue(ctx, client, &i); err != nil {
+			return nil, nil, err
 		}
-		if clipped ||
-			(i.HasThread && !i.ThreadComplete()) ||
-			(i.HasChanges && !i.ChangesComplete()) {
-			short = true
-		}
+		short = append(short, want.clips(i)...)
 		events = append(events, want.selected(i)...)
 	}
 	return events, short, nil
+}
+
+// clips names the sources of one issue that are short of something the window
+// could hold, after the top-ups have run.
+//
+// Each entry carries the command that reads its source whole, because the
+// rows cannot point at it: an issue whose thread was clipped need not have an
+// event that passed the filters, and then it is in no row at all. Issue 310
+// was that run, and finding the issue the remedy wanted read took a bisect of
+// fifteen sweeps.
+func (w activityWant) clips(i Issue) []render.Clip {
+	var out []render.Clip
+	if i.HasThread && !i.ThreadComplete() && !w.opensAfter(i.threadTailFrom()) {
+		out = append(out, render.Clip{
+			Issue: i.Key, Source: "comments",
+			Count: len(i.Thread), Total: i.ThreadTotal,
+			Read: "jr issue comment list " + i.Key + " --limit all",
+		})
+	}
+	if i.HasWork && !i.WorkComplete() {
+		out = append(out, render.Clip{
+			Issue: i.Key, Source: "worklogs",
+			Count: len(i.Work), Total: i.WorkTotal,
+			Read: "jr issue worklog list " + i.Key + " --limit all",
+		})
+	}
+	if i.HasChanges && !i.ChangesComplete() && !w.opensAfter(i.changesTailFrom()) {
+		out = append(out, render.Clip{
+			Issue: i.Key, Source: "changelog",
+			Count: i.ChangeSaves, Total: i.ChangeTotal,
+			Read: "jr issue history " + i.Key + " --limit all",
+		})
+	}
+	return out
+}
+
+// opensAfter reports whether the window opens after the instant given, which
+// is the oldest entry of a page known to be the tail of its source.
+//
+// When it does, the page holds every entry the window can: what the server
+// left out of a tail is no newer than the oldest entry in it, and that one is
+// already too old. Reporting such a source as clipped made a run exit 3 over
+// comments the event filter would have dropped had they arrived (issue 310).
+//
+// The comparison is strict. Instants here are whole seconds, so an entry left
+// out can share the oldest held one's second, and a window opening on that
+// second can be missing it. An empty instant is a page that is not a known
+// tail, and no window excuses that; nor does a feed with no opening bound.
+func (w activityWant) opensAfter(oldest string) bool {
+	return w.since != "" && oldest != "" && oldest < w.since
+}
+
+// threadTailFrom is when the oldest comment held was written, where the
+// comments held are known to be the newest of the thread, and empty otherwise.
+//
+// Known, not assumed: Cloud's projection says where in the thread it starts,
+// so twenty comments starting at 5 of 25 are the tail and twenty starting at 0
+// are not. Without a count, or starting at zero, what is missing could be
+// newer than everything here.
+func (i Issue) threadTailFrom() string {
+	if i.ThreadStartAt == 0 || !exhausted(i.ThreadStartAt+len(i.Thread), i.ThreadTotal) {
+		return ""
+	}
+	at := make([]string, len(i.Thread))
+	for k, c := range i.Thread {
+		at[k] = c.Created
+	}
+	return oldestOf(at)
+}
+
+// changesTailFrom is the same for the changelog, whose tail is established by
+// topUpChanges: it asks the paged route for the last page, and records that it
+// got it.
+func (i Issue) changesTailFrom() string {
+	if !i.changesTail {
+		return ""
+	}
+	at := make([]string, len(i.Changes))
+	for k, c := range i.Changes {
+		at[k] = c.Created
+	}
+	return oldestOf(at)
+}
+
+// oldestOf is the earliest of a page's instants, or empty when the page is
+// empty or holds an entry with no instant: such an entry cannot be placed, so
+// the page cannot be said to start anywhere.
+func oldestOf(at []string) string {
+	if len(at) == 0 || slices.Contains(at, "") {
+		return ""
+	}
+	return slices.Min(at)
 }
 
 // selected returns the events of one issue that pass the filters, carrying only
@@ -904,12 +1002,11 @@ func (w activityWant) selected(i Issue) []Event {
 }
 
 // topUpIssue refetches whatever one issue's projections cut off and has a
-// second route, and reports whether its worklogs are still short afterwards.
-// The changelog reports its own shortness through ChangesComplete, which both
-// readers already consult.
-func topUpIssue(ctx context.Context, client *Client, i *Issue) (bool, error) {
+// second route. Each source reports its own shortness afterwards, through
+// ChangesComplete and WorkComplete.
+func topUpIssue(ctx context.Context, client *Client, i *Issue) error {
 	if err := topUpChanges(ctx, client, i); err != nil {
-		return false, err
+		return err
 	}
 	return topUpWorklogs(ctx, client, i)
 }
@@ -944,30 +1041,34 @@ func topUpChanges(ctx context.Context, client *Client, i *Issue) error {
 		return err
 	}
 	i.Changes, i.ChangeSaves, i.ChangeTotal = topped.Changes, topped.Saves, topped.Total
+	// The paged route is oldest first, so a page that started past zero and
+	// ran to the server's own count is the newest of the changelog.
+	i.changesTail = start > 0 && exhausted(start+topped.Saves, topped.Total)
 	return nil
 }
 
-// topUpWorklogs refetches an issue's worklogs when the projection cut them off,
-// and reports whether they are still short afterwards.
+// topUpWorklogs refetches an issue's worklogs when the projection cut them off.
+// Whether they are still short afterwards is WorkComplete's to say, from the
+// count the refetch carried.
 //
 // Both deployments inline the *oldest* twenty, which for a feed about what
 // happened lately is precisely the wrong twenty. This is one request per issue
 // that has more than twenty, and none at all for the rest: the projection has
 // already answered for them.
-func topUpWorklogs(ctx context.Context, client *Client, i *Issue) (bool, error) {
+func topUpWorklogs(ctx context.Context, client *Client, i *Issue) error {
 	if !i.HasWork || i.WorkComplete() {
-		return false, nil
+		return nil
 	}
 	topped, err := client.ListWorklogs(ctx, i.Key, 0, MaxPageSize)
 	if err != nil {
-		return false, err
+		return err
 	}
-	i.Work = topped.Worklogs
 	// Still short unless the server said how many there are and this has them
 	// all. A server that reported no count has not said the feed is whole, and
 	// a feed that quietly drops entries is the one thing this command must not
 	// produce.
-	return !exhausted(len(i.Work), topped.Total), nil
+	i.Work, i.WorkTotal = topped.Worklogs, topped.Total
+	return nil
 }
 
 // activityWant is what the caller asked to see.

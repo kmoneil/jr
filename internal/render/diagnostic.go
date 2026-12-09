@@ -155,6 +155,11 @@ func truncationNode(d *Doc, t Truncation) *Node {
 	}
 	if partialElement != "" {
 		n.Leaf("element", partialElement)
+		if len(t.Clipped) > 0 {
+			n.Child(clippedNode(t.Clipped))
+			n.Leaf("remedy", clippedRemedy)
+			return n
+		}
 		n.Leaf("remedy", partialSubresourceRemedy)
 		return n
 	}
@@ -169,6 +174,32 @@ func truncationNode(d *Doc, t Truncation) *Node {
 // the element name is enough to find the verb that pages it.
 const partialSubresourceRemedy = "every row is here and one of them holds part " +
 	"of a paged subresource; read that subresource with the command that pages it"
+
+// clippedRemedy replaces the generic remedy when the command named what was
+// clipped. The command to run is on each entry rather than in this sentence,
+// because a sweep can clip several issues and a remedy that spelled one of
+// them would be right about that one.
+const clippedRemedy = "every row is here; each source under clipped was cut " +
+	"short by the server, and its read is the command that pages it in full"
+
+// clippedNode lists the clipped sources. A list container, so JSON and YAML
+// hold an array whether one source was clipped or thirty: a repeated leaf
+// would be an object for one and an array for two.
+func clippedNode(clips []Clip) *Node {
+	items := make([]*Node, 0, len(clips))
+	for _, c := range clips {
+		item := El("source").
+			Attr("issue", c.Issue).
+			Attr("name", c.Source).
+			Attr("count", strconv.Itoa(c.Count))
+		if c.Total != nil {
+			item.Attr("total", strconv.Itoa(*c.Total))
+		}
+		item.Attr("read", c.Read)
+		items = append(items, item)
+	}
+	return ListEl("clipped", "source", items...)
+}
 
 // incompleteItem finds the first container inside a collection's rows that says
 // it is partial. Nil when the rows themselves are what ran short.

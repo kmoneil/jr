@@ -389,6 +389,11 @@ type Truncation struct {
 	// command that knew says so, and empty means the ordinary case: the rows
 	// themselves ran out.
 	PartialElement string
+	// Clipped names each place PartialElement stands for, where the command
+	// can: which issue, which of its sources, and the command that reads that
+	// source whole. Empty writes nothing, which is every command that has not
+	// been taught to say.
+	Clipped []Clip
 	// StoppedBy is which bound ended it, from the only layer that knows.
 	StoppedBy Stop
 	// Total is how many rows the answer held before the bound cut it, where
@@ -398,6 +403,28 @@ type Truncation struct {
 	// Boundary is where a sorted walk stopped, on a command that ordered by a
 	// field the caller named. The zero value is unknown and writes nothing.
 	Boundary Boundary
+}
+
+// Clip is one subresource of one issue that the server cut short and the
+// command did not read whole.
+//
+// It exists because the rows cannot say this. `issue activity` renders events,
+// and an issue whose thread was clipped need not hold a single event that
+// passed the filters, so the issue the remedy wants read can be absent from
+// every row in every format (issue 310). The warning is then the only place
+// left to name it.
+type Clip struct {
+	// Issue is the key of the issue holding the clipped source.
+	Issue string
+	// Source is which of its subresources: comments, worklogs or changelog.
+	Source string
+	// Count is how many entries were read.
+	Count int
+	// Total is how many the server says there are, nil when it gave no count.
+	// Absent means unknown and never zero, as everywhere else in the warning.
+	Total *int
+	// Read is the command that pages this source in full.
+	Read string
 }
 
 // WriteStreamTruncation emits the warning that accompanies exit 3 for a

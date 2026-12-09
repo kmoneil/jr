@@ -280,6 +280,10 @@ type StreamResult struct {
 	// warning names the element rather than offering `--limit all`, which
 	// would not fetch a single further comment.
 	PartialElement string
+	// Clipped names each clipped source PartialElement stands for: the issue,
+	// the source, and the command that reads it whole. The rows cannot carry
+	// this where the clipped issue has no row in the answer.
+	Clipped []render.Clip
 	// StoppedBy is which bound ended the result early, for the same reason
 	// PartialElement exists: the warning is written where that is no longer
 	// visible. A walk that spent `--max-requests` and one that reached
@@ -312,6 +316,7 @@ func (r StreamResult) Truncation(kind string, count int) render.Truncation {
 		Count:          count,
 		NextPageToken:  r.NextPageToken,
 		PartialElement: r.PartialElement,
+		Clipped:        r.Clipped,
 		StoppedBy:      r.StoppedBy,
 		Total:          r.Total,
 		Boundary:       r.Boundary,
