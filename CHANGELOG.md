@@ -20,6 +20,89 @@ accident.
 
 Nothing yet.
 
+## [0.25.0] - 2026-12-09
+
+**Take this one if you set a paragraph custom field on Cloud, or run
+`issue activity` over busy issues.** `--field 'Acceptance Criteria=...'` was
+refused by Jira Cloud after a dry run that passed (issue 311), and
+`issue activity` exited 3 without saying which issue to go and read, sometimes
+over comments older than the window it was asked for (issue 310). The minor
+position moves for one change: a timestamp from Jira that lands outside the
+years 0000 to 9999 is now refused under a different `code` (issue 307).
+
+### Fixed
+
+- **`--field` on a rich-text field sends a document on Cloud.** A paragraph
+  (multi-line text) custom field and the system Environment field report their
+  schema type as `string`, and Cloud takes an Atlassian Document for both. A
+  plain string was answered `BAD_REQUEST`, "Operation value must be an
+  Atlassian Document", and only on the real write: `--dry-run` printed the
+  string and exited 0. On `issue create` and `issue edit` the value is now
+  read by `--body-format` exactly as `--description` is: sent as text by
+  default, converted from `markdown`, or taken as a document with `adf`. A
+  value the format cannot read is refused before anything is sent, and the dry
+  run prints the document that will be. Data Center stores both fields as text
+  and is unchanged, `--body-format` included (PR 313).
+- **An `issue activity` warning names what was clipped.** When a comment
+  thread, a worklog or a changelog was cut short by the server, the exit 3
+  warning said `element event` and told you to read "that subresource with the
+  command that pages it", naming neither the issue nor the subresource. The
+  rows could not say either: they are events that passed `--user` and
+  `--kind`, and the clipped issue need not hold one. The warning now lists
+  each clipped source, and its `read` is the command to run:
+
+  ```text
+  clipped/source/@issue  ENG-412
+  clipped/source/@name   comments
+  clipped/source/@count  20
+  clipped/source/@total  50
+  clipped/source/@read   jr issue comment list ENG-412 --limit all
+  ```
+
+  (PR 312).
+- **`issue activity` no longer exits 3 over entries the window excludes.**
+  Cloud inlines the newest twenty comments of a longer thread. When the oldest
+  of those is already before `--since`, everything left out is older still,
+  and nothing the window can hold is missing: the run is complete and exits 0.
+  The same holds for a changelog past a hundred saves, which is read for its
+  newest hundred. Worklogs still count, because they arrive oldest first and
+  are dated by when the work started (PR 312).
+
+### Changed
+
+- **A timestamp Jira sends that falls outside the years 0000 to 9999 in UTC
+  is refused as `MALFORMED_TIMESTAMP`, exit 9**, naming the field and carrying
+  the value as sent. A `9999-12-31` meaning "never", on a site whose
+  timestamps carry an offset west of UTC, is such a value: it lands in year
+  10000, which RFC 3339 cannot spell. It used to be refused as
+  `SCHEMA_VIOLATION`, whose remedy reports a bug in this tool, and in the
+  change feed it marked the page short. The remedy now says to correct the
+  date in Jira (PR 309).
+
+### Documentation
+
+- `docs/output-contract.md` describes the `clipped` list and when a source
+  counts as clipped, and `docs/troubleshooting.md` shows the warning and has
+  an entry for `MALFORMED_TIMESTAMP`.
+
+### Output contract
+
+- No kind's schema version moves.
+- The `RESULT_TRUNCATED` warning gains an optional `clipped` list on
+  `issue activity`. It is a list in every format: `clipped.source` is an array
+  in JSON and YAML for one entry as for several. The warning's `v` stays `1`.
+- **Priced a minor**, on one row of the stability policy: moving a refusal so
+  that the same input carries a different `code` (`SCHEMA_VIOLATION` to
+  `MALFORMED_TIMESTAMP`). If you branch on `SCHEMA_VIOLATION` to catch a date
+  out of range, branch on `MALFORMED_TIMESTAMP`.
+- Everything else is additive: an optional element on a warning, an input
+  Cloud refused that is now accepted, and a value corrected where it
+  contradicted the command's own account. That last one has a reader. An
+  `issue activity` run that reported `complete="false"` at exit 3 for a window
+  it held whole now reports `complete="true"` at exit 0, so a script that
+  treated that exit 3 as "go and read the comments" will no longer see it
+  where there was nothing in the window to read.
+
 ## [0.24.2] - 2026-12-07
 
 **Take this one if you read Cloud issues whose descriptions come from an
@@ -4360,7 +4443,8 @@ recent enough to be worth reading.
   twenty comments as the whole thread.
 - `issue.activity` v1 and `issue.history` v1 are new.
 
-[unreleased]: https://github.com/kmoneil/jr/compare/v0.24.2...main
+[unreleased]: https://github.com/kmoneil/jr/compare/v0.25.0...main
+[0.25.0]: https://github.com/kmoneil/jr/releases/tag/v0.25.0
 [0.24.2]: https://github.com/kmoneil/jr/releases/tag/v0.24.2
 [0.24.1]: https://github.com/kmoneil/jr/releases/tag/v0.24.1
 [0.24.0]: https://github.com/kmoneil/jr/releases/tag/v0.24.0
