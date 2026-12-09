@@ -1107,7 +1107,18 @@ feed about recent work is the wrong twenty, so an issue with more than that
 costs one further request to read them properly. Cloud bounds the changelog it
 inlines at 40 saves and reports how many it holds, so an issue with more costs
 one further request too, which reads up to a hundred. Anything still clipped is
-reported: the run exits 3 and the rows say which issue and which source.
+reported: the run exits 3 and the warning lists each one under clipped, naming
+the issue, the source, how much of it was read, and the command that reads it
+whole. The rows cannot say it, because an issue with a clipped thread need not
+hold a single event that passed the filters.
+
+A source is clipped only where something inside the window could be missing.
+Cloud's twenty comments are the newest twenty, and the changelog read past a
+hundred saves is the newest hundred, so when the oldest entry held is already
+before --since, everything the server left out is older still and the window
+excludes it: that is a complete answer and exits 0. Worklogs are the exception,
+because they arrive oldest first and are dated by when the work started, which
+a person sets.
 
 **--user matches the account an event is recorded against, which is not always
 the person who did the work.** Jira attributes an event to whoever wrote it, and

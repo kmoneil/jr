@@ -187,10 +187,13 @@ Codes never change meaning. New conditions get new codes.
 the rows ran out against a bound, and the fix is `--page-token` where the command
 has one or `--limit` where it does not. But every row can be present and a
 container *inside* one be clipped, which is what `issue activity` reports when
-Cloud returns twenty comments of a longer thread: there the remedy names the
-element and sends you to the command that pages it, and raising `--limit` changes
-nothing. Do not reach for a flag the table implies; `issue activity` has no
-`--page-token` at all. Read the `remedy` that arrived.
+Cloud returns twenty comments of a longer thread and the window could reach the
+ones left out: there the warning lists each clipped source under `clipped`, with
+its `issue`, its `name`, and a `read` that is the command to run, and raising
+`--limit` changes nothing. The issue named may be in no row, because rows are
+events and the clipped issue may hold none of yours. Do not reach for a flag the
+table implies; `issue activity` has no `--page-token` at all. Read the `remedy`
+that arrived.
 
 ## Cost
 

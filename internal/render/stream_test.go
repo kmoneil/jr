@@ -363,3 +363,77 @@ func TestAClippedElementSaysNothingOfTheSort(t *testing.T) {
 		}
 	}
 }
+
+// TestAClippedElementNamesWhereItWasClipped is the warning's half of issue
+// 310. `element event` said a feed was missing something and not where, and
+// the rows could not say either: the clipped issue need not be in one.
+//
+// The list is a container in every format, so one clipped source and thirty
+// are the same shape. JSON is asserted for that reason: a repeated leaf would
+// have been an object for one and an array for two.
+func TestAClippedElementNamesWhereItWasClipped(t *testing.T) {
+	total := 50
+	clip := render.Truncation{
+		Kind: "issue.activity", Count: 57, PartialElement: "event",
+		Clipped: []render.Clip{{
+			Issue: "ENG-412", Source: "comments", Count: 20, Total: &total,
+			Read: "jr issue comment list ENG-412 --limit all",
+		}, {
+			Issue: "ENG-7", Source: "worklogs", Count: 100,
+			Read: "jr issue worklog list ENG-7 --limit all",
+		}},
+	}
+
+	var tsv strings.Builder
+	if err := render.WriteStreamTruncation(&tsv, clip, render.TSV); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	want := "element\tevent\n" +
+		"clipped/@count\t2\n" +
+		"clipped/source[0]/@issue\tENG-412\n" +
+		"clipped/source[0]/@name\tcomments\n" +
+		"clipped/source[0]/@count\t20\n" +
+		"clipped/source[0]/@total\t50\n" +
+		"clipped/source[0]/@read\tjr issue comment list ENG-412 --limit all\n" +
+		"clipped/source[1]/@issue\tENG-7\n" +
+		"clipped/source[1]/@name\tworklogs\n" +
+		"clipped/source[1]/@count\t100\n" +
+		"clipped/source[1]/@read\tjr issue worklog list ENG-7 --limit all\n" +
+		"remedy\t"
+	if !strings.Contains(tsv.String(), want) {
+		t.Errorf("the warning does not name what was clipped:\n%s\nwant it to hold:\n%s",
+			tsv.String(), want)
+	}
+	if strings.Contains(tsv.String(), "read that subresource with the command that pages it") {
+		t.Errorf("the remedy still tells the caller to find the command itself:\n%s",
+			tsv.String())
+	}
+
+	clip.Clipped = clip.Clipped[:1]
+	var doc strings.Builder
+	if err := render.WriteStreamTruncation(&doc, clip, render.JSON); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if !strings.Contains(strings.Join(strings.Fields(doc.String()), ""), `"source":[{`) {
+		t.Errorf("one clipped source is not an array of one:\n%s", doc.String())
+	}
+}
+
+// TestAClippedElementNobodyNamedKeepsItsRemedy holds the old warning for the
+// commands that have not been taught to name their clips: no empty list, and
+// the generic remedy, which is still true of them.
+func TestAClippedElementNobodyNamedKeepsItsRemedy(t *testing.T) {
+	var out strings.Builder
+	err := render.WriteStreamTruncation(&out, render.Truncation{
+		Kind: "issue.list", Count: 2, PartialElement: "comments",
+	}, render.TSV)
+	if err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if strings.Contains(out.String(), "clipped") {
+		t.Errorf("a warning with nothing named carries a clipped list:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "read that subresource with the command that pages it") {
+		t.Errorf("the generic remedy is gone:\n%s", out.String())
+	}
+}

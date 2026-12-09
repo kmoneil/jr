@@ -779,16 +779,23 @@ Everything above is the first one: the rows ran out against a bound. The other i
 that every row is present and a container *inside* one was clipped by the server.
 `jr issue activity` reports this when Cloud returns the newest twenty comments of
 a longer thread, or when an issue's changelog holds more than the hundred saves
-one further request reads. There is nothing to resume and nothing to raise:
+one further request reads, and something inside the window could be among what
+is missing. A thread whose newest twenty already reach back before `--since` is
+not reported: what Cloud left out is older than the window. There is nothing to
+resume and nothing to raise, and the warning names each issue and the command
+that reads the clipped source whole:
 
 ```console
 $ jr issue activity --since -7d
-# stderr: RESULT_TRUNCATED, element: event, remedy: every row is here and one of
-#         them holds part of a paged subresource; read that subresource with the
-#         command that pages it
-$ jr issue comment list ENG-412      # the command that pages it
-$ jr issue history ENG-412           # or the changelog, in full
+# stderr: RESULT_TRUNCATED, element: event,
+#         clipped/source/@issue: ENG-412, clipped/source/@name: comments,
+#         clipped/source/@count: 20, clipped/source/@total: 50,
+#         clipped/source/@read: jr issue comment list ENG-412 --limit all
+$ jr issue comment list ENG-412 --limit all   # the read the warning gave
 ```
+
+The issue named may be in none of the rows. Rows are events that passed
+`--user` and `--kind`, and a thread can be clipped on an issue where none did.
 
 `issue activity` has no `--page-token` and never will: an event feed is merged
 and sorted from three projections across every candidate issue, so an offset into

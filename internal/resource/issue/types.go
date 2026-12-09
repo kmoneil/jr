@@ -187,6 +187,11 @@ type Issue struct {
 	HasChanges  bool
 	ChangeSaves int
 	ChangeTotal *int
+	// changesTail is set when Changes is known to hold the newest saves of a
+	// longer changelog, which only a top-up that asked for the last page can
+	// establish. `issue activity` reads it to tell a changelog missing saves
+	// older than its window from one that may be missing saves inside it.
+	changesTail bool
 
 	// URL is where a person opens this issue, set by --url and empty
 	// otherwise.

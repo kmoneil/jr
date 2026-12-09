@@ -157,6 +157,55 @@ issues, so the clipped container is not in the document at all — the comments 
 could not read were never rendered — and the warning names `event` to say the
 feed is missing some of what it merged.
 
+**Its warning says where, because its rows cannot.** An issue whose thread was
+clipped need not hold one event that passed `--user` or `--kind`, and then it is
+in no row of any format. So the warning carries a `clipped` list, one `source`
+for each clipped source of each issue:
+
+```
+code                      RESULT_TRUNCATED
+kind                      issue.activity
+count                     57
+element                   event
+clipped/@count            1
+clipped/source/@issue     ENG-412
+clipped/source/@name      comments
+clipped/source/@count     20
+clipped/source/@total     50
+clipped/source/@read      jr issue comment list ENG-412 --limit all
+remedy                    every row is here; each source under clipped was cut
+                          short by the server, and its read is the command that
+                          pages it in full
+```
+
+- `issue` is the key of the issue holding the source.
+- `name` is `comments`, `worklogs` or `changelog`.
+- `count` is how many entries were read, and `total` how many the server says
+  there are. `total` is absent when the server gave no count, and means unknown,
+  never zero. The changelog's two count saves, not the rows they flatten into.
+- `read` is the command that pages that source in full.
+
+The list is a container in every format, so JSON and YAML hold an array under
+`clipped.source` for one entry as for thirty, and with two or more the TSV
+paths are `clipped/source[0]/@issue` and on. Until 2026-12-09 the warning stopped
+at `element`, with a remedy that told the caller to find the command and gave
+it no issue to run it on (issue 310). Adding the list is additive under the
+stability policy, as `total` was, and `v` stays `1`. A command that has not
+been taught to name its clips writes no list and keeps the older remedy, which
+today is `issue changes` and `issue list --with-comments`.
+
+**A source is clipped only where the window could be missing something.** Cloud
+inlines the *newest* twenty comments and says where in the thread they start,
+and a changelog past a hundred saves is read for its newest hundred. When the
+oldest entry held is already before `--since`, everything the server left out
+is older still, and the event filter would have dropped it: the feed is
+complete and the run exits 0. Until 2026-12-09 that run exited 3 with
+`complete="false"`, about comments outside the window it was asked for. The
+comparison is strict, because instants are whole seconds and a comment left out
+can share the oldest held one's second. Worklogs are never excused: both
+deployments send them oldest first, and a worklog is dated by when the work
+started, which a person sets.
+
 **Three sources can clip it, not one.** The comment thread above is the first.
 The second is worklogs, which both deployments inline oldest-first and cap at
 twenty, so the feed spends one request per issue that has more and reports what
