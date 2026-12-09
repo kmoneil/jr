@@ -1,0 +1,30 @@
+{
+  "deployment": "cloud",
+  "source": "recorded",
+  "interactions": [
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/rest/api/3/issue/AGL-4",
+        "body": "{\"fields\":{\"environment\":{\"type\":\"doc\",\"version\":1,\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"staging, eu-west\"}]}]}}}"
+      },
+      "response": {
+        "status": 204,
+        "header": {
+          "Ratelimit": [
+            "\"jira-burst-based\";r=48;t=1"
+          ],
+          "Ratelimit-Policy": [
+            "\"jira-burst-based\";q=50;w=1"
+          ],
+          "X-Ratelimit-Limit": [
+            "50"
+          ],
+          "X-Ratelimit-Remaining": [
+            "48"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -115,6 +115,11 @@ not a number, and an unknown field is refused with the near misses rather than
 sent. Repeat one id to build an array; nothing is split on commas, because a
 comma is a character a value may contain.
 
+A paragraph (multi-line text) custom field and Environment are rich text. On
+Cloud their value is read by --body-format exactly as --description is: sent as
+text by default, converted from markdown, or taken as a document. Data Center
+stores them as text and gets the characters as typed.
+
 --field-json sets a field to a JSON value sent exactly as written, for a field
 whose type this tool will not guess at. A schema type of "any" is the common
 case, and Epic Link is one: --field-json customfield_11350='"ENG-42"'. A field
@@ -608,6 +613,11 @@ typed from the site's own catalogue, so a number field refuses a value that is
 not a number, and an unknown field is refused with the near misses rather than
 sent. Repeat one id to build an array; nothing is split on commas, because a
 comma is a character a value may contain.
+
+A paragraph (multi-line text) custom field and Environment are rich text. On
+Cloud their value is read by --body-format exactly as --description is: sent as
+text by default, converted from markdown, or taken as a document. Data Center
+stores them as text and gets the characters as typed.
 
 --field-json sets a field to a JSON value sent exactly as written, for a field
 whose type this tool will not guess at. A schema type of "any" is the common
