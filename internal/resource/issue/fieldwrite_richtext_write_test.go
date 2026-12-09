@@ -234,3 +234,54 @@ func TestTheRecordedEnvironmentEditIsADocument(t *testing.T) {
 		t.Errorf("the recorded write was never sent: %v", unplayed)
 	}
 }
+
+// sandboxParagraphCatalogueJSON is the paragraph field as the Cloud sandbox
+// lists it, copied from the answer to creating it on 2026-12-09.
+const sandboxParagraphCatalogueJSON = `[
+	{"id":"customfield_10076","key":"customfield_10076","name":"Acceptance Criteria",
+	 "custom":true,"orderable":true,"navigable":true,"searchable":true,
+	 "clauseNames":["Acceptance Criteria[Paragraph]","cf[10076]","Acceptance Criteria"],
+	 "schema":{"type":"string",
+	           "custom":"com.atlassian.jira.plugin.system.customfieldtypes:textarea",
+	           "customId":10076}}
+]`
+
+// TestTheRecordedParagraphEditIsADocument is issue 311's own command, replayed
+// against the write Cloud accepted.
+//
+// Recorded against the sandbox on 2026-12-09 with
+//
+//	jr issue edit AGL-4 --field 'Acceptance Criteria=given a thing, it works'
+//
+// on a paragraph custom field created there for it. The build before this
+// change was run first and refused as the issue reports: BAD_REQUEST,
+// "customfield_10076: Operation value must be an Atlassian Document".
+func TestTheRecordedParagraphEditIsADocument(t *testing.T) {
+	cmd, ok := registry.Lookup("issue.edit")
+	if !ok {
+		t.Fatal("issue edit is not registered")
+	}
+	conn, replayer := replayConn(t, "edit-textarea-recorded.cloud.json")
+	flags := registry.NewFlags()
+	flags.SetString("field", "Acceptance Criteria=given a thing, it works")
+	inv := &registry.Invocation{
+		Jira: &stubSession{
+			doer: &stubDoer{body: sandboxParagraphCatalogueJSON}, conn: conn,
+			kind: site.Cloud,
+		},
+		Args: []string{"AGL-4"}, Flags: flags,
+		Stderr: io.Discard, Progress: registry.NoProgress,
+	}
+	if err := cmd.Validate(t.Context(), inv); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if _, err := cmd.Run(t.Context(), inv); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if unmatched := replayer.Unmatched(); len(unmatched) > 0 {
+		t.Errorf("sent something the recording does not hold: %v", unmatched)
+	}
+	if unplayed := replayer.Unplayed(); len(unplayed) > 0 {
+		t.Errorf("the recorded write was never sent: %v", unplayed)
+	}
+}
