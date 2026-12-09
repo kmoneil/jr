@@ -280,7 +280,9 @@ Mutations are gated on purpose, and the gates are cheap to satisfy honestly.
    acceptance criteria, and every other custom field are reachable:
    `jr issue edit ENG-1 --field 'Story Points=5'`. The id or the name both work
    and the value is typed from the site's catalogue, so a value of the wrong
-   type is refused before anything is sent. A named value (an option, a
+   type is refused before anything is sent. A paragraph field such as
+   acceptance criteria takes plain text, and on Cloud `--body-format markdown`
+   converts it the way it does a description. A named value (an option, a
    priority, a version) goes as typed, and Jira refuses one it does not have
    with `BAD_REQUEST`. On Data Center a field the issue's edit screen does not
    hold is refused as `FIELD_NOT_ON_SCREEN` before anything is sent, `--dry-run`

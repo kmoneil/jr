@@ -53,7 +53,8 @@ func fieldSetFlagDecl() registry.Flag {
 		Name: fieldSetFlag, Type: registry.TypeString, Repeatable: true,
 		Usage: "set a field by id or name, as id=value, e.g. " +
 			"customfield_10140=5 or 'Story Points=5'; repeat for several, " +
-			"and repeat one id to build an array",
+			"and repeat one id to build an array; on Cloud a paragraph " +
+			"field's text is read by --body-format",
 	}
 }
 
@@ -194,7 +195,8 @@ func resolveFieldWrites(ctx context.Context, inv *registry.Invocation, verb stri
 	if err := addJSONFields(catalogue, raw, fields, from, owned); err != nil {
 		return err
 	}
-	if err := addTypedFields(catalogue, typed, fields, from, owned, info.Kind); err != nil {
+	enc := fieldEncoding{kind: info.Kind, bodyFormat: inv.Flags.String("body-format")}
+	if err := addTypedFields(catalogue, typed, fields, from, owned, enc); err != nil {
 		return err
 	}
 
@@ -239,7 +241,7 @@ func addJSONFields(
 // separator is the class of thing this tool refuses to do.
 func addTypedFields(
 	catalogue *site.Catalogue, typed []assignment, fields map[string]any,
-	from, owned map[string]string, kind site.Kind,
+	from, owned map[string]string, enc fieldEncoding,
 ) error {
 	grouped := map[string][]string{}
 	// order, so the refusal is the same on every run. The body is marshalled
@@ -263,7 +265,7 @@ func addTypedFields(
 	}
 
 	for _, f := range order {
-		value, err := encodeField(f, grouped[f.ID], kind)
+		value, err := encodeField(f, grouped[f.ID], enc)
 		if err != nil {
 			return err
 		}
@@ -320,11 +322,11 @@ func describeField(f site.Field) string {
 // admits no second reading. Everything else is refused by name, pointing at
 // --field-json, because a value this tool sent on a guess would be a value
 // nobody could predict from the command line.
-func encodeField(f site.Field, values []string, kind site.Kind) (any, error) {
+func encodeField(f site.Field, values []string, enc fieldEncoding) (any, error) {
 	if strings.EqualFold(f.Type, "array") {
 		items := make([]any, 0, len(values))
 		for _, v := range values {
-			item, err := encodeScalar(f, f.Items, v, kind)
+			item, err := encodeScalar(f, f.Items, v, enc)
 			if err != nil {
 				return nil, err
 			}
@@ -339,13 +341,58 @@ func encodeField(f site.Field, values []string, kind site.Kind) (any, error) {
 				"this field is not one").
 			WithRemedy("%s", "pass --"+fieldSetFlag+" once for this field")
 	}
-	return encodeScalar(f, f.Type, values[0], kind)
+	if enc.takesDocument(f) {
+		// The one string-typed value that is not a string. bodyValue is what
+		// --description goes through, so a paragraph field reads its text by
+		// the same --body-format and refuses the same things, here in
+		// validation, where --dry-run sees the refusal.
+		doc, _, err := bodyValue(enc.kind, values[0], enc.bodyFormat)
+		return doc, err
+	}
+	return encodeScalar(f, f.Type, values[0], enc)
+}
+
+// fieldEncoding is what an encoding depends on besides the field: the
+// deployment, and how the caller said to read a body.
+type fieldEncoding struct {
+	kind site.Kind
+	// bodyFormat is --body-format, which a rich-text field's value is read by
+	// on Cloud exactly as --description is.
+	bodyFormat string
+}
+
+// textareaType is Jira's key for a paragraph custom field, the multi-line text
+// field, on both deployments.
+const textareaType = "com.atlassian.jira.plugin.system.customfieldtypes:textarea"
+
+// takesDocument reports whether this field's value is an Atlassian Document
+// on this deployment, although its schema type says string.
+//
+// Two fields do: a paragraph custom field, and the system Environment field.
+// Cloud's v3 refuses a JSON string for either with "Operation value must be an
+// Atlassian Document", and it refuses it on the write, after a dry run that
+// printed the string and exited 0 (issue 311 for the first, measured on the
+// sandbox on 2026-12-09 for the second). A single-line text field has the same
+// schema type and does take the string, so the schema type cannot decide this
+// and the custom type key does.
+//
+// Data Center's v2 stores both as text and takes a string, so nothing changes
+// there, --body-format included: it was never read for --field, and beginning
+// to refuse `--body-format markdown --field ...` would turn away an invocation
+// that works. Description is the third rich-text field and is not here because
+// --description owns it.
+func (enc fieldEncoding) takesDocument(f site.Field) bool {
+	if enc.kind != site.Cloud || !strings.EqualFold(f.Type, "string") {
+		return false
+	}
+	return strings.EqualFold(f.CustomType, textareaType) ||
+		(!f.Custom && f.ID == "environment")
 }
 
 // encodeScalar encodes one value of a known schema type. The type is passed in
 // rather than read off the field, because an array's elements carry the item
 // type and the field carries "array".
-func encodeScalar(f site.Field, typeName, v string, kind site.Kind) (any, error) {
+func encodeScalar(f site.Field, typeName, v string, enc fieldEncoding) (any, error) {
 	switch strings.ToLower(typeName) {
 	case "string", "date", "datetime":
 		// Sent as written. A date is Jira's to validate: the accepted forms
@@ -369,7 +416,7 @@ func encodeScalar(f site.Field, typeName, v string, kind site.Kind) (any, error)
 		// the caller, who has the name in front of them.
 		return map[string]any{"name": v}, nil
 	default:
-		return nil, unsupportedFieldType(f, typeName, kind)
+		return nil, unsupportedFieldType(f, typeName, enc.kind)
 	}
 }
 

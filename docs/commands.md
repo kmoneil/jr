@@ -1739,7 +1739,7 @@ jr issue create --type Story --summary Retry --field 'Story Points=5'
 | `--assignee`, `-a` | `string` | — | assignee, by display name, email, or id; the word unassigned leaves it unset |
 | `--parent` | `string` | — | parent issue key: the epic on Cloud, or the issue a subtask belongs to |
 | `--idempotency-key` | `string` | — | make a retry safe: the same key returns the original issue |
-| `--field` | `string` | — | set a field by id or name, as id=value, e.g. customfield_10140=5 or 'Story Points=5'; repeat for several, and repeat one id to build an array (repeatable) |
+| `--field` | `string` | — | set a field by id or name, as id=value, e.g. customfield_10140=5 or 'Story Points=5'; repeat for several, and repeat one id to build an array; on Cloud a paragraph field's text is read by --body-format (repeatable) |
 | `--field-json` | `string` | — | set a field to a JSON value sent as written, as id=&lt;json>, e.g. customfield_11350='"ENG-42"'; for a field whose type this tool will not guess at (repeatable) |
 | `--body-format` | `text\|markdown\|adf` | `text` | how to read the body: text sends it uninterpreted, markdown converts it, adf takes a document as JSON; the last two are Cloud only |
 | `--dry-run` | `bool` | — | print the request that would be sent, and send nothing |
@@ -1780,6 +1780,11 @@ typed from the site's own catalogue, so a number field refuses a value that is
 not a number, and an unknown field is refused with the near misses rather than
 sent. Repeat one id to build an array; nothing is split on commas, because a
 comma is a character a value may contain.
+
+A paragraph (multi-line text) custom field and Environment are rich text. On
+Cloud their value is read by --body-format exactly as --description is: sent as
+text by default, converted from markdown, or taken as a document. Data Center
+stores them as text and gets the characters as typed.
 
 --field-json sets a field to a JSON value sent exactly as written, for a field
 whose type this tool will not guess at. A schema type of "any" is the common
@@ -1872,7 +1877,7 @@ jr issue edit ENG-101 --field-json customfield_11350='"ENG-42"'
 | `--remove-label` | `string` | — | remove a label, leaving the others; repeat for several (repeatable) |
 | `--assignee`, `-a` | `string` | — | set the assignee, by display name, email, or id; the word unassigned clears it |
 | `--parent` | `string` | — | set the parent issue, which on Cloud is the epic; the word none clears it |
-| `--field` | `string` | — | set a field by id or name, as id=value, e.g. customfield_10140=5 or 'Story Points=5'; repeat for several, and repeat one id to build an array (repeatable) |
+| `--field` | `string` | — | set a field by id or name, as id=value, e.g. customfield_10140=5 or 'Story Points=5'; repeat for several, and repeat one id to build an array; on Cloud a paragraph field's text is read by --body-format (repeatable) |
 | `--field-json` | `string` | — | set a field to a JSON value sent as written, as id=&lt;json>, e.g. customfield_11350='"ENG-42"'; for a field whose type this tool will not guess at (repeatable) |
 | `--body-format` | `text\|markdown\|adf` | `text` | how to read the body: text sends it uninterpreted, markdown converts it, adf takes a document as JSON; the last two are Cloud only |
 | `--if-unchanged` | `string` | — | refuse the write if the issue changed since this precondition, which jr issue get reports |
@@ -1937,6 +1942,11 @@ typed from the site's own catalogue, so a number field refuses a value that is
 not a number, and an unknown field is refused with the near misses rather than
 sent. Repeat one id to build an array; nothing is split on commas, because a
 comma is a character a value may contain.
+
+A paragraph (multi-line text) custom field and Environment are rich text. On
+Cloud their value is read by --body-format exactly as --description is: sent as
+text by default, converted from markdown, or taken as a document. Data Center
+stores them as text and gets the characters as typed.
 
 --field-json sets a field to a JSON value sent exactly as written, for a field
 whose type this tool will not guess at. A schema type of "any" is the common
