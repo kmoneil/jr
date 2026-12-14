@@ -1201,6 +1201,23 @@ var subresourceTypes = map[string]string{
 	"progress":      "",
 	"votes":         "",
 	"watches":       "",
+	// Cloud only; Data Center has no such field. Its value is
+	// {"issuerestrictions":{},"shouldDisplay":true}, which was written into
+	// the element whole.
+	"issuerestriction": "",
+}
+
+// neverReturned are fields the catalogue lists that Jira never puts in an
+// issue's fields, mapped to where what they name can be read.
+//
+// thumbnail ("Images") is in GET /field on both deployments, with no schema,
+// and was measured absent from every issue on 2026-12-14: on the Cloud
+// sandbox it was one of four system ids missing when every one was asked for,
+// and on the Data Center rig GET /issue/ENG-4?fields=thumbnail,attachment
+// answered no thumbnail key on an issue with an attachment. Rendering it
+// wrote set="false" on every issue, a claim that each had no images.
+var neverReturned = map[string]string{
+	"thumbnail": "jr issue attachment list <key>",
 }
 
 // subresourceItems are the array element types with the same problem. An array
@@ -1247,6 +1264,19 @@ func checkRenderable(input string, f site.Field) error {
 	case reservedNames[f.ID] && !nativeFields[f.ID]:
 		return errs.Usage("INVALID_FIELD",
 			"%q collides with a field this tool already reports", f.ID)
+	}
+	if verb, ok := neverReturned[f.ID]; ok {
+		named := f.ID
+		if f.Name != "" && !strings.EqualFold(f.Name, f.ID) {
+			named += " (" + f.Name + ")"
+		}
+		return errs.Usage("UNRENDERABLE_FIELD",
+			"%s is never returned in an issue's fields, so it has no value to show",
+			named).
+			WithDetail("the site's catalogue lists it and Jira leaves it out of every "+
+				"issue; rendering it would say every issue had none").
+			WithRemedy("drop it from --field; an issue's images are its attachments, "+
+				"read with `%s`", verb)
 	}
 	if verb, ok := subresource(f); ok {
 		err := errs.Usage("UNRENDERABLE_FIELD",
