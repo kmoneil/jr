@@ -1113,8 +1113,10 @@ list of real people, which read as though one of them had been meant.
 ### `UNKNOWN_LINK_TYPE` / `AMBIGUOUS_LINK_DIRECTION`
 
 Link wording is customizable per site, so `detail` lists every phrase yours
-offers. `"Blocks"` on its own is ambiguous because it reads in both directions;
-say `blocks` or `is blocked by`.
+offers. A type's name on its own, `"Duplicate"`, is ambiguous, because it does
+not say which issue duplicates which; say `duplicates` or `is duplicated by`.
+(`"Blocks"` is accepted: the name and its outward phrase differ only in case,
+so it reads as `blocks`.)
 
 ### `INVALID_KEY` / `INVALID_PROJECT_KEY`
 
