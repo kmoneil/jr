@@ -175,8 +175,14 @@ func TestLossyBodyOnAListRow(t *testing.T) {
 	if !strings.Contains(got.stdout, `### User Story\n\nbody`) {
 		t.Errorf("the description is not in its column as markdown:\n%s", got.stdout)
 	}
-	if n := strings.Count(got.stderr, issue.BodyMarksDroppedCode); n != 2 {
-		t.Errorf("%d warnings for the description and the comment:\n%s", n, got.stderr)
+	// One warning, for the description. The comment's body is not in a TSV
+	// row, which carries the thread as two numbers, so nothing is said about
+	// it: this pinned two warnings when it shipped in 0.25.1.
+	if n := strings.Count(got.stderr, issue.BodyMarksDroppedCode); n != 1 {
+		t.Errorf("%d warnings, want one for the description:\n%s", n, got.stderr)
+	}
+	if strings.Contains(got.stderr, "comment ") {
+		t.Errorf("a warning names a comment the TSV row does not print:\n%s", got.stderr)
 	}
 }
 

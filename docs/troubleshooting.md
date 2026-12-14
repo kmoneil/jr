@@ -957,8 +957,10 @@ the document instead. Exit 2. There are two such places.
 
 The first is a TSV collection that writes bodies as a column: `issue comment
 list`, `issue worklog list` and `issue activity` by default, and `issue list`
-with `--field description` or `--with-comments`. A column holds text and nothing
-else, so a document there would be read as markdown. Ask for a format that
+with `--field description`. A column holds text and nothing else, so a document
+there would be read as markdown. (`issue list --with-comments` under TSV is not
+one of them: a row carries its thread as two numbers and no comment body, so a
+comment's body never refuses the row.) Ask for a format that
 carries each body's `format` beside it, and that body comes back as the document
 Jira sent while every other body stays markdown:
 

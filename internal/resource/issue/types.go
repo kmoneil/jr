@@ -640,9 +640,12 @@ func decodeIssues(
 // inline. Each is a field or an expand on the same request, so asking for none
 // costs nothing and asking for all three costs no extra round trip.
 type Projections struct {
-	Comments  bool
-	Worklogs  bool
-	Changelog bool
+	Comments bool
+	// CommentsCounted is ListOptions.ThreadCounted: the thread is read for
+	// its count and its bodies are not written anywhere.
+	CommentsCounted bool
+	Worklogs        bool
+	Changelog       bool
 }
 
 // attachProjections reads whichever subresources the request asked for.
@@ -650,7 +653,7 @@ func attachProjections(
 	issue *Issue, data json.RawMessage, mode BodyMode, want Projections,
 ) error {
 	if want.Comments {
-		if err := attachThread(issue, data, mode); err != nil {
+		if err := attachThread(issue, data, mode, want.CommentsCounted); err != nil {
 			return err
 		}
 	}
@@ -772,7 +775,16 @@ func (i Issue) ChangesComplete() bool { return exhausted(i.ChangeSaves, i.Change
 // an empty thread. Asking for comments and being told nothing is a condition
 // the caller should be able to see, and it is not the same as an issue nobody
 // has commented on.
-func attachThread(issue *Issue, data json.RawMessage, mode BodyMode) error {
+//
+// counted is a thread that is counted and not written, which is what TSV does
+// with one. Its bodies are kept as the document wherever markdown cannot hold
+// them rather than refused, and nothing is said about them: a refusal or a
+// warning about a body that is not in the answer sends somebody looking for
+// it (issue 315's TSV listing warned about comments it never printed).
+func attachThread(issue *Issue, data json.RawMessage, mode BodyMode, counted bool) error {
+	if counted {
+		mode = mode.as(ModeFallback)
+	}
 	var envelope struct {
 		Fields struct {
 			Comment *struct {
@@ -801,6 +813,9 @@ func attachThread(issue *Issue, data json.RawMessage, mode BodyMode) error {
 		converted, err := raw.convert(mode)
 		if err != nil {
 			return err
+		}
+		if counted {
+			converted.note = bodyNote{}
 		}
 		issue.Thread = append(issue.Thread, converted)
 	}
