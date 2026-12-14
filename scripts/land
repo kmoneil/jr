@@ -13,7 +13,14 @@
 # when this checkout can switch to it.
 #
 # It never resolves a conflict and never force-pushes anything but the
-# PR's own head branch. A stopped rebase is left in place for a human.
+# PR's own head branch. A stopped rebase is left in place for a human, and
+# re-running land after 'git rebase --continue' picks up from there.
+#
+# All of it happens in the checkout holding the PR's branch: this one,
+# which it switches, or another worktree that already has the branch,
+# which it moves to. Do not run it while something else is reading this
+# checkout, a test run or a commit hook, because the switch changes the
+# files under it.
 set -euo pipefail
 
 pr=${1:?usage: scripts/land <pr-number>}
@@ -34,25 +41,71 @@ branch=$(gh pr view "$pr" --json headRefName --jq .headRefName)
 base=$(gh pr view "$pr" --json baseRefName --jq .baseRefName)
 
 git fetch origin -q
-git switch -q "$branch" 2>/dev/null ||
-	git switch -q -c "$branch" --track "origin/$branch"
-git pull -q --ff-only origin "$branch"
 
-# What land waits on and merges is this checkout's head, so it has to be
-# the one GitHub has. A local commit nobody pushed has no checks that will
-# ever run, and merging the pushed head instead would leave it behind.
-if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$branch")" ]; then
-	echo "land: $branch has commits that are not on origin; push them," \
-		"or drop them, before landing" >&2
-	exit 1
+# A worktree that has the branch checked out keeps it: git will not switch
+# to it anywhere else. That switch used to fail with its message thrown
+# away, and the fallback then died on 'a branch named ... already exists'
+# (PR 294). land moves to that worktree instead and lands from there.
+held=$(git worktree list --porcelain | awk -v ref="branch refs/heads/$branch" '
+	/^worktree / { tree = substr($0, 10) }
+	$0 == ref { print tree }')
+if [ -n "$held" ] && [ "$held" != "$(git rev-parse --show-toplevel)" ]; then
+	echo "land: $branch is checked out at $held; landing from there"
+	cd "$held"
+	if [ -n "$(git status --porcelain)" ]; then
+		git status --short
+		echo "land: the tree at $held is not clean" >&2
+		exit 1
+	fi
+else
+	git switch -q "$branch" 2>/dev/null ||
+		git switch -q -c "$branch" --track "origin/$branch"
 fi
 
-if ! git merge-base --is-ancestor "origin/$base" HEAD; then
-	echo "land: $branch is behind origin/$base; rebasing"
-	if ! git rebase "origin/$base"; then
-		echo "land: the rebase stopped; resolve it, run" \
-			"'git rebase --continue', then re-run land" >&2
+# A rebase land stopped leaves a note of the head origin had then. Once it
+# is resolved and continued, this checkout's branch is the rebase, and it
+# is neither origin's head nor a fast-forward of it, so the pull below
+# refused it and land could not finish what it had started. With the note,
+# and origin's head still the one it names, the branch is taken as the
+# rebase and pushed over that head, and nothing else is.
+note="$(git rev-parse --git-path "land-rebase-${branch//\//-}")"
+resumed=
+if [ -f "$note" ]; then
+	if [ "$(git rev-parse "origin/$branch")" != "$(cat "$note")" ]; then
+		echo "land: origin's $branch moved after the rebase stopped; rebase" \
+			"again from it, or delete $note to start over" >&2
 		exit 1
+	fi
+	if ! git merge-base --is-ancestor "origin/$base" HEAD; then
+		echo "land: the rebase land stopped has not been finished; run" \
+			"'git rebase --continue', or delete $note to start over" >&2
+		exit 1
+	fi
+	echo "land: resuming the rebase of $branch onto origin/$base"
+	resumed=1
+else
+	git pull -q --ff-only origin "$branch"
+
+	# What land waits on and merges is this checkout's head, so it has to be
+	# the one GitHub has. A local commit nobody pushed has no checks that
+	# will ever run, and merging the pushed head instead would leave it
+	# behind.
+	if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$branch")" ]; then
+		echo "land: $branch has commits that are not on origin; push them," \
+			"or drop them, before landing" >&2
+		exit 1
+	fi
+fi
+
+if [ -n "$resumed" ] || ! git merge-base --is-ancestor "origin/$base" HEAD; then
+	if [ -z "$resumed" ]; then
+		echo "land: $branch is behind origin/$base; rebasing"
+		git rev-parse "origin/$branch" >"$note"
+		if ! git rebase "origin/$base"; then
+			echo "land: the rebase stopped; resolve it, run" \
+				"'git rebase --continue', then re-run land" >&2
+			exit 1
+		fi
 	fi
 	make docs >/dev/null
 	make skill >/dev/null
@@ -63,7 +116,8 @@ if ! git merge-base --is-ancestor "origin/$base" HEAD; then
 			"review and commit the regeneration before landing" >&2
 		exit 1
 	fi
-	git push -q --force-with-lease
+	git push -q --force-with-lease="$branch:$(cat "$note")" origin "HEAD:$branch"
+	rm -f "$note"
 fi
 
 # The commit to wait on is the one this checkout holds, which after a
