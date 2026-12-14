@@ -347,11 +347,12 @@ const (
 
 // ResolveLinkType turns the phrase a caller typed into a type and a direction.
 //
-// The phrase is the input, not the type name, and that is deliberate. "Blocks"
-// names a relationship without saying which way it runs, and the two readings
-// create opposite links between the same pair of issues. Guessing would be
-// wrong half the time and hard to notice afterwards — the issue that ends up
-// blocked is the one nobody was watching.
+// The phrase is the input, not the type name, and that is deliberate.
+// "Duplicate" names a relationship without saying which way it runs, and the
+// two readings create opposite links between the same pair of issues. Guessing
+// would be wrong half the time and hard to notice afterwards: the issue that
+// ends up closed as the duplicate is the one nobody was watching. ("Blocks" is
+// accepted only because it is also the outward phrase in another case.)
 func ResolveLinkType(types []LinkType, phrase string) (LinkType, Direction, error) {
 	want := strings.TrimSpace(phrase)
 	if want == "" {
