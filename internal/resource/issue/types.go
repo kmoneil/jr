@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/kmoneil/jr/internal/adf"
+	"github.com/kmoneil/jr/internal/buildinfo"
 	"github.com/kmoneil/jr/internal/errs"
 	"github.com/kmoneil/jr/internal/render"
 	"github.com/kmoneil/jr/internal/site"
@@ -550,7 +551,7 @@ func decodeDescription(
 		if mode == ModeEcho {
 			return trimmed, BodyADF, bodyNote{kept: errs.Coerce(err)}, nil
 		}
-		return "", "", bodyNote{}, err
+		return "", "", bodyNote{}, errs.Coerce(err).WithRemedy("%s", unreadableRemedy)
 	}
 	markdown, dropped, err := toMarkdown(doc, lossy)
 	if err != nil {
@@ -566,6 +567,14 @@ func decodeDescription(
 	}
 	return markdown, BodyMarkdown, bodyNote{dropped: dropped}, nil
 }
+
+// unreadableRemedy is the way out of a body adf.Parse refuses. It names the
+// two commands that take --raw-body whatever the body is, because the one that
+// failed may not: `issue list --field description` reaches here and has no
+// such flag, and naming it there sent the caller to `unknown flag`.
+var unreadableRemedy = "`" + buildinfo.App + " issue get <key> --raw-body` and `" +
+	buildinfo.App + " issue comment list <key> --raw-body` emit a body exactly " +
+	"as Jira sent it, unread"
 
 // toMarkdown is the conversion a mode asks for: lossless, or with the marks
 // markdown cannot hold dropped when --lossy-body was passed.
