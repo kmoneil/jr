@@ -402,8 +402,8 @@ func (c counted) verify(fetched int) error {
 		"paging stopped before it had returned every row Jira counted").
 		WithDetail("Jira counted %d rows for this query and paging returned %d",
 			*owed, fetched).
-		WithRemedy("re-run the query; if it repeats, narrow it with --project " +
-			"or lower --page-size")
+		WithRemedy("re-run the query; if it repeats, lower --page-size to at " +
+			"most the rows one page returned")
 }
 
 // streamOffsetPaged writes an offset-paged sub-resource to a stream.
@@ -756,8 +756,13 @@ func (c *Client) advanceKeyset(page *searchResponse, issues []Issue, want int) (
 		return PageToken{}, true
 	}
 	// A short page means the result set ran out: with a keyset bound there is
-	// no offset arithmetic to second-guess it.
-	if got < want {
+	// no offset arithmetic to second-guess it. Short against what the server
+	// would send, though, and not against what was asked: Data Center caps a
+	// page at jira.search.views.default.max, which an administrator can lower
+	// below any --page-size, and echoes the cap it applied in maxResults. A
+	// page holding that many rows is full. Measured on the rig at a cap of 3:
+	// asked 5, echoed 3, and the walk ended after one page as PAGINATION_SHORT.
+	if got < pageCap(page, want) {
 		return PageToken{}, true
 	}
 	if page.Total != nil && got >= *page.Total {
@@ -767,6 +772,16 @@ func (c *Client) advanceKeyset(page *searchResponse, issues []Issue, want int) (
 		Deployment: c.Site.Kind,
 		AfterKey:   issues[got-1].Key,
 	}, false
+}
+
+// pageCap is how many rows a full page holds: what was asked, or the smaller
+// maxResults a server echoes when it capped the page. A server that sends no
+// maxResults, or a nonsensical one, is taken at the request's word.
+func pageCap(page *searchResponse, want int) int {
+	if page.MaxResults != nil && *page.MaxResults > 0 && *page.MaxResults < want {
+		return *page.MaxResults
+	}
+	return want
 }
 
 // verifyDescendingBelow checks that a keyset page really is ordered the way this
