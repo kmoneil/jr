@@ -149,11 +149,16 @@ do not catch, add the test in the same change and cite it here.
   `--created-after` and `--created-before`, so the line a reader pastes answers
   `unknown flag: --created` rather than the `month 13 is out of range` the
   sentence beside it promises. It demonstrated the opposite of its own point.
-  Flags are checked as a union across every command, because a flag named in
-  prose often belongs to a different command than the example beside it; a
-  command is checked where it is invoked. Another tool's flag, and one of this
-  tool's deliberate absences, go in `notAJrFlag` with the reason.
+  Flags in prose are checked as a union across every command, because a flag
+  named in prose often belongs to a different command than the example beside
+  it. A `jr` invocation in a fenced block is unambiguous about its command, so
+  its flags are held to that command's own set and the global ones: the union
+  alone passed issue 122, the skill telling an agent to resume `issue activity`
+  with `--page-token`, which only `issue list` has. A command is checked where
+  it is invoked. Another tool's flag, and one of this tool's deliberate
+  absences, go in `notAJrFlag` with the reason.
   **Enforced by:** `TestEveryFlagInAWorkedExampleExists`,
+  `TestEveryFlagInAPastedInvocationIsItsCommands`,
   `TestEveryCommandInAWorkedExampleExists`.
 - **Every example a command publishes parses as that command.** An example is
   the one piece of documentation the binary prints itself, and `make docs`

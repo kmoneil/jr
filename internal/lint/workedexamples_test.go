@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -121,12 +122,11 @@ var flagPattern = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
 // `issue list`, so the union was satisfied and the gate stayed green while an
 // agent went looking for a flag that was not there.
 //
-// The stronger check is narrower than the one rejected above and would not have
-// the false positives that argument is about: a line inside a fenced console
-// block beginning `$ jr <command>` is an invocation somebody pastes, so its
-// flags can be held to that command's own set, while prose keeps the weak
-// check. Carded rather than built here, because it is a gate and this change
-// was prose.
+// The stronger check is narrower than the one rejected above and does not have
+// the false positives that argument is about: a line inside a fenced block
+// beginning `jr <command>` is an invocation somebody pastes, so its flags are
+// held to that command's own set by TestEveryFlagInAPastedInvocationIsItsCommands,
+// while prose keeps this weak check.
 func TestEveryFlagInAWorkedExampleExists(t *testing.T) {
 	have := flagsInTheFullBuild(t)
 
@@ -251,11 +251,62 @@ func resolves(tree surfaceTree, words []string) bool {
 
 // flagsInTheFullBuild is every long flag the full build accepts: the persistent
 // ones from the root command, and every command's own.
+func flagsInTheFullBuild(t *testing.T) map[string]bool {
+	t.Helper()
+	census := fullBuildFlags(t)
+	out := cloneSet(census.global)
+	for _, own := range census.own {
+		for flag := range own {
+			out[flag] = true
+		}
+	}
+	if len(out) < 50 {
+		t.Fatalf("the full build reported only %d flags, so --describe changed "+
+			"shape and this gate is reading nothing", len(out))
+	}
+	return out
+}
+
+// cloneSet copies a set.
+func cloneSet(in map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(in))
+	for k := range in {
+		out[k] = true
+	}
+	return out
+}
+
+// flagCensus is what the full build accepts, by where it accepts it: global is
+// the persistent flags every command takes, and own is each command's, keyed by
+// its dotted name (issue.list).
+type flagCensus struct {
+	global map[string]bool
+	own    map[string]map[string]bool
+}
+
+// census is taken once per test binary. Two gates read it, and taking it means
+// building the full profile and asking it to describe every command, which is
+// most of what either gate costs.
+var census struct {
+	once  sync.Once
+	taken *flagCensus
+}
+
+// fullBuildFlags is the census of the full build's flags.
 //
 // Read from the binary rather than from docs/commands.md. The reference is
 // generated from the same registry, so comparing prose against it would compare
 // two derivations and pass whenever both moved together.
-func flagsInTheFullBuild(t *testing.T) map[string]bool {
+func fullBuildFlags(t *testing.T) *flagCensus {
+	t.Helper()
+	census.once.Do(func() { census.taken = takeFlagCensus(t) })
+	if census.taken == nil {
+		t.Fatal("the flag census failed in an earlier test; read that failure")
+	}
+	return census.taken
+}
+
+func takeFlagCensus(t *testing.T) *flagCensus {
 	t.Helper()
 
 	profiles := profilesFromMakefile(t)
@@ -266,12 +317,13 @@ func flagsInTheFullBuild(t *testing.T) map[string]bool {
 	p := profiles[i]
 	bin := buildProfile(t, t.TempDir(), p)
 
-	out := map[string]bool{}
+	out := &flagCensus{global: map[string]bool{}, own: map[string]map[string]bool{}}
 	// The persistent flags, which no command's own description repeats.
 	for _, flag := range flagPattern.FindAllString(askBinary(t, bin, p, "--help"), -1) {
-		out[flag] = true
+		out.global[flag] = true
 	}
 	for _, name := range commandsIn(t, t.TempDir(), p) {
+		own := map[string]bool{}
 		path := strings.Split(name, ".")
 		args := append(append([]string{}, path...), "--describe", "--format", "tsv")
 		for line := range strings.SplitSeq(askBinary(t, bin, p, args...), "\n") {
@@ -279,14 +331,119 @@ func flagsInTheFullBuild(t *testing.T) map[string]bool {
 			label, value, found := strings.Cut(line, "\t")
 			if found && strings.HasSuffix(label, "/@name") &&
 				strings.HasPrefix(label, "flags/") {
-				out["--"+value] = true
+				own["--"+value] = true
+			}
+		}
+		out.own[name] = own
+	}
+	return out
+}
+
+// pasted is one `jr` invocation from a fenced block: the line it starts on,
+// the command words before its first flag, and its text with every quoted
+// string emptied, so a flag-shaped run inside a --jql value is not read as a
+// flag.
+type pasted struct {
+	line  int
+	words []string
+	text  string
+}
+
+var (
+	quotedString = regexp.MustCompile(`'[^']*'|"[^"]*"`)
+	shellJoin    = regexp.MustCompile(`\|\||\||&&|;`)
+	// pastedFlag is a flag as an argument: after whitespace, so a hyphen run
+	// inside a word is not one.
+	pastedFlag = regexp.MustCompile(`(?:^|\s)(--[a-z][a-z0-9-]*)`)
+)
+
+// pastedInvocations is every `jr` invocation in a fenced block of doc.
+//
+// A line is one when it begins `jr ` or `$ jr `, with a trailing backslash
+// joining the next line to it. A pipeline or a list is split at its operators
+// and each `jr` segment is its own invocation, so `jr issue list | jq` holds
+// jr to jr's flags and leaves jq alone. A trailing shell comment is dropped.
+func pastedInvocations(t *testing.T, doc string) []pasted {
+	t.Helper()
+	var out []pasted
+	lines := readLines(t, filepath.Join(repoRoot, doc))
+	fenced := false
+	for i := 0; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(trimmed, "```") {
+			fenced = !fenced
+			continue
+		}
+		if !fenced {
+			continue
+		}
+		start := i
+		full := trimmed
+		for strings.HasSuffix(full, `\`) && i+1 < len(lines) {
+			i++
+			full = strings.TrimSuffix(full, `\`) + " " + strings.TrimSpace(lines[i])
+		}
+		full = strings.TrimPrefix(full, "$ ")
+		if !strings.HasPrefix(full, "jr ") {
+			continue
+		}
+		full = quotedString.ReplaceAllString(full, "''")
+		if k := strings.Index(full, " #"); k >= 0 {
+			full = full[:k]
+		}
+		for _, seg := range shellJoin.Split(full, -1) {
+			seg = strings.TrimSpace(seg)
+			if words, ok := commandWords(seg); ok {
+				out = append(out, pasted{line: start + 1, words: words, text: seg})
+			}
+		}
+	}
+	return out
+}
+
+// TestEveryFlagInAPastedInvocationIsItsCommands holds each `jr` invocation in a
+// fenced block to the flags of the command it runs, plus the global ones.
+//
+// TestEveryFlagInAWorkedExampleExists checks the union, and issue 122 is what
+// that misses: the skill told an agent to resume `issue activity` with
+// --page-token, which only `issue list` has, and the union was satisfied. A
+// fenced invocation is unambiguous about its command, so it can be held to that
+// command's own set without the guessing that would make the check wrong in
+// prose. A line whose words name no command, a template like
+// `jr <command> --debug`, is left to TestEveryCommandInAWorkedExampleExists.
+func TestEveryFlagInAPastedInvocationIsItsCommands(t *testing.T) {
+	census := fullBuildFlags(t)
+
+	checked := 0
+	for _, doc := range exampleDocs(t) {
+		for _, inv := range pastedInvocations(t, doc) {
+			name := ""
+			for n := len(inv.words); n > 0 && name == ""; n-- {
+				if _, ok := census.own[strings.Join(inv.words[:n], ".")]; ok {
+					name = strings.Join(inv.words[:n], ".")
+				}
+			}
+			if name == "" {
+				continue
+			}
+			checked++
+			for _, m := range pastedFlag.FindAllStringSubmatch(inv.text, -1) {
+				flag := m[1]
+				if census.global[flag] || census.own[name][flag] {
+					continue
+				}
+				t.Errorf("%s:%d runs `jr %s` with %s, which that command does "+
+					"not have. A reader pastes this and gets \"unknown flag\".",
+					doc, inv.line, strings.ReplaceAll(name, ".", " "), flag)
 			}
 		}
 	}
 
-	if len(out) < 50 {
-		t.Fatalf("the full build reported only %d flags, so --describe changed "+
-			"shape and this gate is reading nothing", len(out))
+	// 435 when this was written. A floor well under it, so a document that
+	// loses examples does not fail here, and a parser that stopped reading
+	// fences does.
+	if checked < 300 {
+		t.Fatalf("held only %d invocations to their commands, so this read the "+
+			"wrong files or stopped finding fenced blocks", checked)
 	}
-	return out
 }
