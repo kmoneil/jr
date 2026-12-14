@@ -107,21 +107,46 @@ func (a *app) normalizeSite(site string) (string, error) {
 	return jctx.NormalizeSite(site)
 }
 
-// siteFor resolves the site a command should act on: the flag if given, else
-// whatever the context and environment settle on.
-func (a *app) siteFor(flagValue string) (string, error) {
-	if strings.TrimSpace(flagValue) != "" {
-		return a.normalizeSite(flagValue)
+// credentialKeyFor resolves the site a command acts on, the flag if given and
+// otherwise whatever the context and environment settle on, and the key the
+// credential store is asked for on that site's behalf: the entry `context
+// create --credential` named, when the site is the context's own, and the
+// site's host otherwise. A flag naming the context's own site keeps the
+// context's entry, as a global --site does.
+//
+// Every reader of "which credential would be sent" goes through here, so
+// `auth status`, `auth token` and `doctor` report the one a request carries.
+func (a *app) credentialKeyFor(flagValue string) (site, key string, err error) {
+	if strings.TrimSpace(flagValue) == "" {
+		resolved, err := a.resolvedNow()
+		if err != nil {
+			return "", "", err
+		}
+		site, err := resolved.RequireSite()
+		if err != nil {
+			return "", "", err
+		}
+		return site, resolved.CredentialRef, nil
 	}
+	site, err = a.normalizeSite(flagValue)
+	if err != nil {
+		return "", "", err
+	}
+	// A config that cannot be read changes nothing here: the flag answered the
+	// question on its own before a context could name a credential.
+	if resolved, rerr := a.resolvedNow(); rerr == nil && jctx.SameSite(site, resolved.Site) {
+		return site, resolved.CredentialRef, nil
+	}
+	return site, site, nil
+}
+
+// resolvedNow is the context this invocation resolves to.
+func (a *app) resolvedNow() (*jctx.Resolved, error) {
 	cfg, err := a.config()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	resolved, err := a.resolve(cfg)
-	if err != nil {
-		return "", err
-	}
-	return resolved.RequireSite()
+	return a.resolve(cfg)
 }
 
 // isTerminal reports whether v is an interactive terminal rather than a pipe or

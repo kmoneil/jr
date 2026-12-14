@@ -194,7 +194,6 @@ func Resolve(cfg *Config, over Overrides, getenv Getenv) (*Resolved, error) {
 		// Read-only latches on from any source and never off.
 		ReadOnly:       over.ReadOnly || truthy(getenv(EnvReadOnly)) || ctx.ReadOnly,
 		ReadOnlySource: readOnlySource(over.ReadOnly, getenv(EnvReadOnly), ctx.ReadOnly),
-		CredentialRef:  ctx.Credential,
 
 		CABundle:       firstNonEmpty(over.CABundle, getenv(EnvCABundle), ctx.CABundle),
 		CABundleSource: sourceOf(over.CABundle, getenv(EnvCABundle), ctx.CABundle),
@@ -246,8 +245,13 @@ func Resolve(cfg *Config, over Overrides, getenv Getenv) (*Resolved, error) {
 		}
 		r.Site = normalized
 	}
-	if r.CredentialRef == "" {
-		r.CredentialRef = Context{Site: r.Site}.Host()
+	// The credential a context names goes with the context's site. A site from
+	// --site or JIRA_SITE that is somewhere else gets that host's own entry:
+	// a credential somebody stored for one Jira is not sent to another because
+	// the context that names it was selected while pointing elsewhere.
+	r.CredentialRef = Context{Site: r.Site}.Host()
+	if ctx.Credential != "" && SameSite(r.Site, ctx.Site) {
+		r.CredentialRef = ctx.Credential
 	}
 	return r, nil
 }

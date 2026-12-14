@@ -440,7 +440,7 @@ jr context create audit --site your-site.atlassian.net --readonly
 | `--project` | `string` | — | default project key |
 | `--board` | `string` | — | default board id |
 | `--field` | `string` | — | default field to request; repeat for several (repeatable) |
-| `--credential` | `string` | — | credential key to use, if not the site's host |
+| `--credential` | `string` | — | the stored credential to send, named by the host it was stored for, if not this site's; never sent to another site |
 | `--readonly` | `bool` | — | refuse every command that would change Jira |
 | `--ca-bundle` | `string` | — | PEM file of certificates to trust in addition to the system roots, for a site behind a TLS-intercepting proxy |
 | `--client-cert` | `string` | — | PEM certificate to present when the site asks for one |
@@ -536,7 +536,7 @@ jr context edit work --unset board --unset field
 | `--project` | `string` | — | default project key |
 | `--board` | `string` | — | default board id |
 | `--field` | `string` | — | default field to request; replaces the whole set (repeatable) |
-| `--credential` | `string` | — | credential key to use, if not the site's host |
+| `--credential` | `string` | — | the stored credential to send, named by the host it was stored for, if not this site's; never sent to another site |
 | `--readonly` | `bool` | — | refuse every command that would change Jira |
 | `--ca-bundle` | `string` | — | PEM file of certificates to trust in addition to the system roots, for a site behind a TLS-intercepting proxy |
 | `--client-cert` | `string` | — | PEM certificate to present when the site asks for one |

@@ -207,11 +207,11 @@ func (a *app) explainCredential(e *errs.Error) *errs.Error {
 	if e == nil || !credentialErrors[e.Code] {
 		return e
 	}
-	site, err := a.siteFor("")
+	_, key, err := a.credentialKeyFor("")
 	if err != nil {
 		return e
 	}
-	cred, found, err := a.chain().Lookup(site)
+	cred, found, err := a.chain().Lookup(key)
 	if err != nil || !found {
 		return e
 	}

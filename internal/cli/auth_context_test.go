@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/kmoneil/jr/internal/auth"
@@ -1074,5 +1076,73 @@ func TestAFailedRequestNamesWhereTheCredentialCameFrom(t *testing.T) {
 	// The token itself must not appear, decoration or not.
 	if strings.Contains(got.stderr, "a-token-for-somewhere-else") {
 		t.Errorf("the credential leaked into the failure:\n%s", got.stderr)
+	}
+}
+
+// TestAContextSendsTheCredentialItNames is `context create --credential`, which
+// was stored, shown back by `context show`, and read by nothing: every request
+// was authorized from the site's own entry, and `auth status` reported that one
+// too. Two entries are stored, one under the site's host and one under another
+// key, and the context names the second.
+func TestAContextSendsTheCredentialItNames(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Header.Get("Authorization"))
+		mu.Unlock()
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	env := session(t)
+	login := func(site, token string) {
+		t.Helper()
+		got := runWithStdin(t, env, strings.NewReader(token),
+			"auth", "login", "--site", site, "--token-stdin", "--no-verify")
+		if got.exit != exitcode.OK {
+			t.Fatalf("auth login --site %s: exit %v\n%s", site, got.exit, got.stderr)
+		}
+	}
+	login(server.URL, "the-sites-own-token")
+	login("https://named.invalid", "the-named-token")
+	mustRun(t, env, "context", "create", "probe", "--site", server.URL,
+		"--credential", "named.invalid")
+
+	_ = run(t, env, "--context", "probe", "issue", "list", "--project", "ENG")
+	mu.Lock()
+	sent := slices.Clone(seen)
+	mu.Unlock()
+	if len(sent) == 0 {
+		t.Fatal("the run sent nothing, so there is no credential to read")
+	}
+	for _, header := range sent {
+		if header != "Bearer the-named-token" {
+			t.Errorf("a request carried %q, want the credential the context names", header)
+		}
+	}
+
+	// The readers of "which credential would be sent" agree with the request.
+	got := mustRun(t, env, "--context", "probe", "auth", "token", "--format", "json")
+	if !strings.Contains(got.stdout, "the-named-token") {
+		t.Errorf("auth token does not print the credential the context names:\n%s", got.stdout)
+	}
+	got = mustRun(t, env, "--context", "probe", "auth", "token", "--site", server.URL,
+		"--format", "json")
+	if !strings.Contains(got.stdout, "the-named-token") {
+		t.Errorf("auth token --site <the context's site> left the context's credential:\n%s",
+			got.stdout)
+	}
+
+	// Pointed somewhere else, the context's credential is not sent there: the
+	// other site gets its own entry, and with none it is refused.
+	got = run(t, env, "--context", "probe", "--site", "https://elsewhere.invalid",
+		"auth", "token", "--format", "json")
+	if strings.Contains(got.stdout+got.stderr, "the-named-token") {
+		t.Errorf("the context's credential went to a site it was not named for:\n%s%s",
+			got.stdout, got.stderr)
+	}
+	if !strings.Contains(got.stderr, "NO_CREDENTIALS") {
+		t.Errorf("a site with no entry of its own was not refused:\n%s", got.stderr)
 	}
 }

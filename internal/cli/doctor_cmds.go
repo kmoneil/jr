@@ -221,9 +221,7 @@ func (d *doctorRun) checkCredential() *render.Node {
 	}
 	chain := d.app.chain()
 	searched := strings.Join(chain.Sources(), ", ")
-	siteURL := d.session.resolved.Site
-
-	cred, found, err := chain.Lookup(siteURL)
+	cred, found, err := chain.Lookup(d.session.resolved.CredentialRef)
 	switch {
 	case err != nil:
 		return checkFailed("credential", err).Attr("searched", searched)

@@ -482,7 +482,9 @@ var commandNotSwept = map[string]string{
 		"TestAuthStatusSaysWhetherTheCredentialIsSiteScoped",
 	"auth.token": "prints the credential; TestAuthStatusNeverRevealsTheToken " +
 		"and TestTokenIsNotAcceptedOnTheCommandLine",
-	"context.create": "writes config.toml; TestContextLifecycle",
+	"context.create": "writes config.toml; TestContextLifecycle. Storing a " +
+		"value is not the effect of --credential, which is the credential a " +
+		"request carries afterwards: TestAContextSendsTheCredentialItNames",
 
 	// Both are paginated and neither reaches Jira, so their one flag is
 	// --limit and a recorded request cannot show it working. Both prove it
