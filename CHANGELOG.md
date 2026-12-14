@@ -20,6 +20,157 @@ accident.
 
 Nothing yet.
 
+## [0.26.0] - 2026-12-14
+
+**Take this one if you poll `issue changes`, create issues on Data Center, or
+read sprints on Cloud.** `issue changes` could leave out an edit made in the
+second its poll ran, at exit 0 and with a cursor each time, so no later poll
+reported it either (issue 321). The minor position moves for three changes,
+each one a script may have been built around: a Data Center `issue create`
+is now checked against its create screen and refused before anything is sent,
+under codes other than `BAD_REQUEST`; a Cloud sprint field now has the shape
+Data Center's has; and `--field thumbnail` and Cloud's
+`--field issuerestriction` are refused where they answered something untrue.
+
+### Changed
+
+- **A Data Center `issue create` is held to its create screen.** It reads the
+  project and issue type's create screen (`createmeta`) before it sends or
+  previews, and a field the screen does not hold is refused as
+  `FIELD_NOT_ON_SCREEN`, exit 2, naming the field and listing the ones the
+  screen does hold. Nothing is sent. Jira refused the same create as
+  `BAD_REQUEST`, and `--dry-run` approved it at exit 0 first. A type the
+  project lacks is now `UNKNOWN_ISSUE_TYPE` (exit 2) and a project the
+  credential cannot create in is `UNKNOWN_PROJECT` (exit 5), both
+  `BAD_REQUEST` before. `--parent` is left to Jira, whose refusal of a parent
+  on a type that is not a sub-task names the real reason. Cloud is not held to
+  its screen: it was measured storing fields its `createmeta` does not list.
+  `issue edit` has been held to its edit screen the same way since 0.23.0
+  (PR 332).
+- **A Cloud sprint field has the shape Data Center's has.** Under
+  `issue get --field Sprint` and `issue list --field Sprint`, Cloud's value
+  was the sprint names as the element's text; it is now a list of sprints,
+  each with its id and its state:
+
+  ```xml
+  <customfield_10020 count="2" name="Sprint">
+    <sprint id="1" state="closed">ENG Sprint 1</sprint>
+    <sprint id="3" state="active">ENG Sprint 3</sprint>
+  </customfield_10020>
+  ```
+
+  A TSV `issue get` writes a row per sprint, as it always did on Data Center;
+  an `issue list` TSV column is still the names. A field is read as sprints
+  only when the site's catalogue types it as Jira Software's sprint field, so
+  a custom field that merely looks like one is rendered as it arrives
+  (PR 334).
+- **Two fields `--field` rendered falsely are refused** as
+  `UNRENDERABLE_FIELD`, exit 2. `thumbnail` ("Images") is in every site's
+  field catalogue and Jira never puts it in an issue's fields, so it wrote
+  `set="false"` on every issue, a claim that each had no images; the remedy
+  names `issue attachment list`. Cloud's `issuerestriction` ("Restrict to")
+  is a structure, and its whole JSON was written into the element (PR 335).
+
+### Fixed
+
+- **`issue changes` no longer loses an edit made in the second a poll ran.**
+  Each window ended at the site's clock truncated to the second, so a poll
+  whose clock read 14:30:00.300 claimed all of 14:30:00, and an edit at
+  14:30:00.700 fell before the next window. Measured with polls back to back
+  on Data Center, 40 edits of 40 were missed; on Cloud, polling a second
+  apart, 2 of 24. A window now ends at the last whole second the clock had
+  finished, and the second it reads in belongs to the next poll. A cursor
+  from an earlier release still works: one inside that second gets an empty
+  window ending where it began. Cloud's search can lag a write by a second or
+  more, which this does not cover; that is issue 322 (PR 323).
+- **A Data Center listing under a lowered page cap no longer stops after its
+  first page.** Data Center caps a page at an administrator's setting that can
+  be below any `--page-size`, and a keyset walk (`--project`, and the key
+  sort) read the first short page as the end, then refused the run as
+  `PAGINATION_SHORT` at exit 9, retryable, the same on every retry. The walk
+  now compares a page against the cap the server echoed. The
+  `PAGINATION_SHORT` remedy said to narrow the query with `--project`, which
+  is what puts a walk on keyset; it now says to lower `--page-size` (PR 327).
+- **A write that landed is never reported as retryable.** `sprint create`,
+  `sprint update`, `issue comment add`, `issue worklog add`,
+  `issue attachment upload` and `issue create` each refused an answer from
+  Jira they could not read, after a 2xx, with `retryable` true, so an agent
+  was told to send again a write that had already been made. Each is now
+  `retryable` false, with the same code and exit, a message that leads with
+  what was done, and a remedy that says not to send it again and where to read
+  the result. An `issue create` with no idempotency key whose answer named no
+  issue is now recorded, so the next identical create warns
+  `POSSIBLE_DUPLICATE` (PR 325).
+- **`context create --credential` is honoured.** The credential a context
+  names was stored and shown back and never read: every request, and
+  `auth status`, `auth token`, `doctor` and the 401 explanation, used the
+  entry for the site's host. They all use the context's entry now, on the
+  context's own site. A `--site` or `JIRA_SITE` naming another site gets that
+  site's own entry, or `NO_CREDENTIALS`, and never the one the context names
+  (PR 326).
+- **`issue list --with-comments` under TSV no longer refuses over a comment.**
+  The rows carry each thread as two counts and print no comment body, and one
+  comment markdown cannot hold still refused the listing with
+  `ADF_UNREPRESENTABLE`, or under `--lossy-body` warned
+  `BODY_MARKS_DROPPED` about text that appears nowhere in the answer. A
+  counted thread's bodies are no longer converted (PR 324).
+- **`MALFORMED_ADF` names a command that takes `--raw-body`.** Its remedy
+  offered `--raw-body` to `issue list --field description`, which does not
+  take it, and to `issue comment add --body-format adf`, where it means
+  nothing. A description that cannot be read now names `issue get <key>
+  --raw-body` and `issue comment list <key> --raw-body` (PR 328).
+
+### Documentation
+
+- Every example of `AMBIGUOUS_LINK_DIRECTION` named `"Blocks"`, which is
+  accepted. They now use `"Duplicate"`, which is refused on both
+  deployments, and say why `"Blocks"` is not (PR 330).
+- `docs/output-contract.md` has rows for the create-screen refusals and the
+  two fields, and its sprint section describes both deployments;
+  `docs/troubleshooting.md` and the skill have the create-screen refusal.
+
+### Internal
+
+- A `jr` command in a fenced block of a hand-written document is held to its
+  own command's flags, not the union of every command's. The skill told an
+  agent to resume `issue activity` with `--page-token`, which only
+  `issue list` has, and the old check passed it (issue 122, PR 333).
+- `issue changes` and an `issue activity` created event are replayed from
+  Data Center recordings: three polls chained through their tokens, and a
+  creator search (PR 331).
+- `scripts/land` lands a branch checked out in another worktree, and a re-run
+  after it stopped on a rebase conflict finishes the rebase it started
+  (PR 329).
+
+### Output contract
+
+- No kind's schema version moves. The sprint list was already a declared shape
+  of the field in `issue.get` v13 and `issue.list` v11.
+- **Priced a minor**, on three rows of the stability policy:
+  - moving a refusal earlier so that the same input carries a different
+    `code`: a Data Center create that Jira answered `BAD_REQUEST` is now
+    `FIELD_NOT_ON_SCREEN`, `UNKNOWN_ISSUE_TYPE` or `UNKNOWN_PROJECT`, and
+    `--dry-run` refuses it where it exited 0;
+  - changing text that was stable for an input: a Cloud sprint field's text
+    is now child elements;
+  - refusing an input that used to be accepted: `--field thumbnail`,
+    `--field Images`, and on Cloud `--field issuerestriction` and
+    `--field 'Restrict to'`.
+
+  If you branch on `BAD_REQUEST` from a Data Center create, branch on those
+  three codes. If you read a Cloud sprint field's text, read its `<sprint>`
+  children, or its names in a TSV column.
+- Everything else is additive: a `retryable` corrected where it contradicted
+  what the write had done, a credential flag that now has the effect it
+  described, rows `issue changes` left out, a listing that answers where it
+  was refused, a refusal and a warning about a body no row prints removed, and
+  reworded remedies.
+- **More requests:** a Data Center `issue create` reads its create screen, two
+  GETs (the project's issue types, then the type's fields, one more per
+  hundred fields), cached for a day per project and type. A create the cached
+  screen would refuse reads it again first. A run under `--max-requests` with
+  a budget that was exactly enough may now stop as `REQUEST_BUDGET_EXCEEDED`.
+
 ## [0.25.1] - 2026-12-14
 
 **Take this one whichever commands you use**, for a standard-library fix: the
@@ -4524,7 +4675,8 @@ recent enough to be worth reading.
   twenty comments as the whole thread.
 - `issue.activity` v1 and `issue.history` v1 are new.
 
-[unreleased]: https://github.com/kmoneil/jr/compare/v0.25.1...main
+[unreleased]: https://github.com/kmoneil/jr/compare/v0.26.0...main
+[0.26.0]: https://github.com/kmoneil/jr/releases/tag/v0.26.0
 [0.25.1]: https://github.com/kmoneil/jr/releases/tag/v0.25.1
 [0.25.0]: https://github.com/kmoneil/jr/releases/tag/v0.25.0
 [0.24.2]: https://github.com/kmoneil/jr/releases/tag/v0.24.2
