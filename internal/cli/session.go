@@ -102,7 +102,9 @@ func (s *session) connect(ctx context.Context) (*transport.Client, site.Info, er
 		return nil, site.Info{}, s.app.explainMissingSite(err)
 	}
 
-	cred, err := s.app.chain().Resolve(siteURL)
+	// The context's key, not the site's: they differ when the context names
+	// the entry to use with --credential.
+	cred, err := s.app.chain().Resolve(s.resolved.CredentialRef)
 	if err != nil {
 		return nil, site.Info{}, err
 	}

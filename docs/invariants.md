@@ -1291,6 +1291,16 @@ do not catch, add the test in the same change and cite it here.
   **Enforced by:** `TestConfigNeverHoldsACredential`, `TestConfigFileNeverContainsACredential`,
   `TestOverlyOpenStoreIsRefused`, `TestTheStoreIsPrivateToItsUserOnWindows`,
   `TestAStoreOthersCanOpenIsRefusedOnWindows`.
+- **A context's credential goes to the context's site and nowhere else.**
+  `context create --credential` names the stored entry a context sends, and
+  until it was read (it was stored, shown back, and ignored) every request
+  went out with the site's own entry. A site named by `--site` or `JIRA_SITE`
+  that is not the context's gets its own host's entry or `NO_CREDENTIALS`,
+  never the one the context names: an entry stored for one Jira is not sent to
+  another because the context naming it was selected while pointing
+  elsewhere. `auth status`, `auth token` and `doctor` read the same key a
+  request does.
+  **Enforced by:** `TestAContextSendsTheCredentialItNames`.
 - **`auth.Secret` does not stringify.** It has `String` and `Format` methods so
   `%v`, `%s`, and `%q` all print `REDACTED`. `Reveal()` is the only way out, and
   it is greppable, so every place a credential can escape is one search away.

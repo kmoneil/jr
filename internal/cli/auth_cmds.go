@@ -469,13 +469,13 @@ This does not contact Jira. It answers "which credential would be used", not
 }
 
 func (a *app) runAuthStatus(_ context.Context, inv *registry.Invocation) (*render.Doc, error) {
-	site, err := a.siteFor(inv.Flags.String("site"))
+	site, key, err := a.credentialKeyFor(inv.Flags.String("site"))
 	if err != nil {
 		return nil, err
 	}
 
 	chain := a.chain()
-	cred, found, err := chain.Lookup(site)
+	cred, found, err := chain.Lookup(key)
 	if err != nil {
 		return nil, err
 	}
@@ -579,11 +579,11 @@ func (a *app) validateAuthToken(_ context.Context, inv *registry.Invocation) err
 }
 
 func (a *app) runAuthToken(_ context.Context, inv *registry.Invocation) (*render.Doc, error) {
-	site, err := a.siteFor(inv.Flags.String("site"))
+	site, key, err := a.credentialKeyFor(inv.Flags.String("site"))
 	if err != nil {
 		return nil, err
 	}
-	cred, err := a.chain().Resolve(site)
+	cred, err := a.chain().Resolve(key)
 	if err != nil {
 		return nil, err
 	}

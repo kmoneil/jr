@@ -81,7 +81,8 @@ Credentials are not stored here. Store one with "` + buildinfo.App + ` auth logi
 			},
 			{
 				Name: "credential", Type: registry.TypeString,
-				Usage: "credential key to use, if not the site's host",
+				Usage: "the stored credential to send, named by the host it was " +
+					"stored for, if not this site's; never sent to another site",
 			},
 			{
 				Name: "readonly", Type: registry.TypeBool,
@@ -222,7 +223,8 @@ where it happens rather than by deleting and re-creating it.`),
 			},
 			{
 				Name: "credential", Type: registry.TypeString,
-				Usage: "credential key to use, if not the site's host",
+				Usage: "the stored credential to send, named by the host it was " +
+					"stored for, if not this site's; never sent to another site",
 			},
 			{
 				Name: "readonly", Type: registry.TypeBool,
