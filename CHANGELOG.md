@@ -20,6 +20,87 @@ accident.
 
 Nothing yet.
 
+## [0.25.1] - 2026-12-14
+
+**Take this one whichever commands you use**, for a standard-library fix: the
+binaries are built with Go 1.26.12, where 0.23.1 through 0.25.0 were built
+with 1.26.11. 1.26.12 fixes three advisories that `govulncheck` reports
+reachable from this code:
+
+- `GO-2026-7052`, `net/http/httputil`: excessive CPU usage in ReverseProxy when
+  forwarding many trailers.
+- `GO-2026-7051`, `net/http`: excessive CPU consumption in IDNA processing.
+- `GO-2026-7049`, `net/http`: an HTTPS proxy's HTTP/2 connection pooled under
+  the target's authority.
+
+The paths `govulncheck` prints run through the client `jr` makes every request
+with. Which of them a client is exposed to has not been judged; the toolchain
+moved so that the question does not have to be (PR 319).
+
+**And take it if you read Cloud issues made from a template.** Since 0.24.2 a
+description with a coloured heading comes back as the ADF document, which keeps
+the record and leaves you walking JSON to read it. `--lossy-body` reads it as
+markdown instead, without the colour, and says so (issue 315).
+
+### Added
+
+- **`--lossy-body` reads a Cloud body as markdown without the marks markdown
+  cannot hold.** On `issue get`, `issue list`, `issue comment list`,
+  `issue worklog list` and `issue activity`. The marks dropped are colour,
+  highlight, underline, sub- and superscript, an inline comment's anchor, a
+  border, and alignment or indentation where they sit on text; the characters
+  they sat on are all kept. Measured on the story that raised it, 68 KB of
+  document was three coloured headings away from 15 KB of markdown (PR 318).
+
+  ```xml
+  <description format="markdown" lossy="true"><![CDATA[### User Story
+  ...
+  ```
+
+- **A body the flag dropped something from says `lossy="true"`** on its
+  element, and a `BODY_MARKS_DROPPED` warning on stderr names the body, the
+  marks with how many of each, and where the first sat:
+
+  ```text
+  the description of ENG-1 is markdown without the marks markdown cannot hold, lossy="true": dropped textColor x3, the first at doc > heading > text
+  ```
+
+  A body nothing was dropped from carries neither, so an absent `lossy` still
+  means the markdown is the whole document. Do not write a lossy body back to
+  Jira unless losing the colour is what you mean.
+- **It answers where a document is refused today:** in the TSV body column of
+  `issue list --field description` or `--with-comments`, `issue comment list`,
+  `issue worklog list` and `issue activity`, and under
+  `issue activity --body-chars`, which cannot cut a document but can cut
+  markdown.
+- Only those marks are dropped. A mark `jr` does not know, a merged table
+  cell, a layout or a macro is treated exactly as it is without the flag. On
+  Data Center the flag changes nothing.
+- `--lossy-body` beside `--raw-body` is refused as `LOSSY_BODY_AND_RAW_BODY`,
+  exit 2, before any request, and it joins the flags `--raw-field` refuses
+  (`RAW_FIELD_ALONE`).
+
+### Documentation
+
+- `docs/output-contract.md` has a section on the lossy body and a row for
+  `BODY_MARKS_DROPPED`; `docs/troubleshooting.md` has entries for
+  `BODY_MARKS_DROPPED` and `LOSSY_BODY_AND_RAW_BODY`, and points
+  `ADF_UNREPRESENTABLE` and `BODY_KEPT_AS_ADF` at the flag. The skill's
+  gotchas say when to reach for it.
+
+### Output contract
+
+- `issue.list` v11, `issue.get` v13, `issue.comment.list` v3,
+  `issue.worklog.list` v3 and `issue.activity` v4 add an optional `lossy`
+  attribute to a body element, written only under `--lossy-body` and only on
+  a body something was dropped from. `issue.comment.add` and
+  `issue.worklog.add` do not move.
+- New warning `BODY_MARKS_DROPPED`, new error `LOSSY_BODY_AND_RAW_BODY`.
+- **Priced a patch.** Every change is additive: a new flag, an optional
+  attribute, a warning code, and a refusal of a flag combination that did not
+  exist before. An invocation that worked on 0.25.0 answers with the same
+  content, and only the `v` of those five kinds moves.
+
 ## [0.25.0] - 2026-12-09
 
 **Take this one if you set a paragraph custom field on Cloud, or run
@@ -4443,7 +4524,8 @@ recent enough to be worth reading.
   twenty comments as the whole thread.
 - `issue.activity` v1 and `issue.history` v1 are new.
 
-[unreleased]: https://github.com/kmoneil/jr/compare/v0.25.0...main
+[unreleased]: https://github.com/kmoneil/jr/compare/v0.25.1...main
+[0.25.1]: https://github.com/kmoneil/jr/releases/tag/v0.25.1
 [0.25.0]: https://github.com/kmoneil/jr/releases/tag/v0.25.0
 [0.24.2]: https://github.com/kmoneil/jr/releases/tag/v0.24.2
 [0.24.1]: https://github.com/kmoneil/jr/releases/tag/v0.24.1
