@@ -20,11 +20,12 @@ import (
 // everyRow is the unbounded limit, which is what a poll normally runs with.
 var everyRow = registry.Limit{All: true}
 
-// The site's clock, and the window bound derived from it. Fixed, because a feed
-// whose test moved with the wall clock would assert a different thing every run.
+// The site's clock, and the window bound derived from it: the last second that
+// clock had finished. Fixed, because a feed whose test moved with the wall clock
+// would assert a different thing every run.
 const (
 	feedServerTime = "2026-08-17T09:30:00.000-0500" // 14:30:00Z.
-	feedNow        = "2026-08-17T14:30:00Z"
+	feedThrough    = "2026-08-17T14:29:59Z"
 )
 
 // feedSave is one changelog entry as Jira sends it.
@@ -67,6 +68,9 @@ type feedServer struct {
 	history map[string][]string
 	// historyAsks is every changelog request, as "KEY startAt=N".
 	historyAsks []string
+	// clock, when set, is the serverTime this stub answers instead of
+	// feedServerTime, so a test can move the site's clock between two polls.
+	clock string
 }
 
 // changelogPage answers one request to the paged changelog route.
@@ -113,8 +117,12 @@ func (f *feedServer) RoundTrip(r *http.Request) (*http.Response, error) {
 	case strings.HasSuffix(r.URL.Path, "/changelog"):
 		status, body = f.changelogPage(r)
 	case strings.HasSuffix(r.URL.Path, "/serverInfo"):
+		clock := feedServerTime
+		if f.clock != "" {
+			clock = f.clock
+		}
 		body = fmt.Sprintf(`{"deploymentType":"Cloud","version":"1001.0.0",
-			"serverTime":%q}`, feedServerTime)
+			"serverTime":%q}`, clock)
 	case strings.Contains(r.URL.Path, "/search"):
 		f.searches++
 		f.queries = append(f.queries, r.URL.Query().Get("jql"))
@@ -232,12 +240,13 @@ func TestTheFeedBoundsItsWindowWithTheSiteClock(t *testing.T) {
 	if !ok {
 		t.Fatal("the cursor carries no instant")
 	}
-	want, err := time.Parse(time.RFC3339, feedNow)
+	want, err := time.Parse(time.RFC3339, feedThrough)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
 	if !got.Equal(want) {
-		t.Errorf("cursor = %s, want the site's clock %s (not this machine's)", got, want)
+		t.Errorf("cursor = %s, want %s, the last second the site's clock had "+
+			"finished (not this machine's)", got, want)
 	}
 }
 
@@ -284,6 +293,48 @@ func TestTheFeedReportsEachChangeExactlyOnceAcrossPolls(t *testing.T) {
 	}
 }
 
+// TestAChangeWrittenInAPollsOwnSecondIsReportedByTheNext is issue 321 through
+// the command. The first poll reads the site's clock at 14:30:00.300 and
+// searches; a save is written at 14:30:00.700, after the search; the second
+// poll resumes from the first's cursor five seconds later. Before the fix the
+// first poll's cursor claimed all of 14:30:00 and the second excluded it, so
+// the save was reported by neither, at exit 0, with a cursor each time.
+func TestAChangeWrittenInAPollsOwnSecondIsReportedByTheNext(t *testing.T) {
+	before := feedSave("500", "2026-08-17T14:29:00.000+0000", "status", "To Do", "Done")
+	server := &feedServer{
+		clock:  "2026-08-17T09:30:00.300-0500",
+		issues: []string{feedIssue("ENG-1", 1, before)},
+	}
+	first, result := runFeed(t, server, render.JSON, everyRow)
+	if !result.Complete {
+		t.Fatalf("first poll incomplete: %s", first)
+	}
+	token := sinceTokenOf(t, first)
+
+	// Written after the first poll's search, in the second its clock read in.
+	server.issues = []string{feedIssue("ENG-1", 2, before,
+		feedSave("501", "2026-08-17T14:30:00.700+0000", "summary", "a", "b"))}
+	server.clock = "2026-08-17T09:30:05.000-0500"
+	second, result := runFeed(t, server, render.JSON, everyRow,
+		func(f registry.Flags) { f.SetString("since", token) })
+	if !result.Complete {
+		t.Fatalf("second poll incomplete: %s", second)
+	}
+
+	counted := map[string]int{}
+	for _, doc := range []string{first, second} {
+		for _, id := range changeIDs(t, doc) {
+			counted[id]++
+		}
+	}
+	for _, save := range []string{"500", "501"} {
+		if counted[save] != 1 {
+			t.Errorf("save %s was reported %d times across two polls, want exactly 1\n"+
+				"first:  %s\nsecond: %s", save, counted[save], first, second)
+		}
+	}
+}
+
 // changeIDs reads the save ids out of a JSON answer.
 func changeIDs(t *testing.T, doc string) []string {
 	t.Helper()
@@ -303,13 +354,16 @@ func changeIDs(t *testing.T, doc string) []string {
 }
 
 // TestTheFeedLeavesAChangeNewerThanItsWindowForTheNextPoll. The upper bound is
-// the walk's start, so anything written while the walk was running belongs to
-// the next answer. Without that, a change written after the walk passed its
-// issue would be inside the reported window and outside the answer.
+// the last second finished before the walk's start, so anything written while
+// the walk was running belongs to the next answer. Without that, a change
+// written after the walk passed its issue would be inside the reported window
+// and outside the answer.
 func TestTheFeedLeavesAChangeNewerThanItsWindowForTheNextPoll(t *testing.T) {
 	server := &feedServer{issues: []string{
-		feedIssue("ENG-1", 2,
+		feedIssue("ENG-1", 3,
 			feedSave("200", "2026-08-17T14:29:00.000+0000", "status", "To Do", "Done"),
+			// In the second the site clock read in, which had not finished.
+			feedSave("202", "2026-08-17T14:30:00.000+0000", "labels", "", "a"),
 			// One second after the site clock this poll read.
 			feedSave("201", "2026-08-17T14:30:01.000+0000", "summary", "a", "b")),
 	}}
