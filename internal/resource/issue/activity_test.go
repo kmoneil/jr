@@ -931,6 +931,39 @@ func TestTheCeilingIsTenPagesOfTheWalkTheSweepWillMake(t *testing.T) {
 // The recording was made with --since -60d on 2026-11-05, which is in the
 // query it replays; a re-recording after late November 2026 needs a longer
 // offset to reach issues created on 2026-09-23.
+// TestACreatedEventIsReadOffTheIssueOnDataCenter is the same read against the
+// rig (scripts/dc/manifest.tsv). The default search asks Data Center for
+// creator too, and until this recording that was belief: a server that left it
+// out would give an authorless created event at exit 0, which --user then
+// drops without a word. The seed creates every issue as ada, so the author
+// here is present rather than distinguishing.
+func TestACreatedEventIsReadOffTheIssueOnDataCenter(t *testing.T) {
+	out, result, replayer := runActivityIn(t, site.DataCenter,
+		"activity-created-recorded.datacenter.json", "key in (ENG-1, ENG-3)",
+		activityWindow{since: farPast},
+		func(f registry.Flags) {
+			f.SetString("since", "-1d")
+			f.SetString("kind", issue.EventCreated)
+		})
+
+	if got := replayer.Unmatched(); len(got) != 0 {
+		t.Fatalf("asked for something outside the recording: %v", got)
+	}
+	if !result.Complete {
+		t.Error("a feed with nothing to clip reported itself partial")
+	}
+	rows := strings.Split(strings.TrimRight(out, "\n"), "\n")[1:]
+	if len(rows) != 2 {
+		t.Fatalf("want 2 created events, got %d:\n%s", len(rows), out)
+	}
+	for _, key := range []string{"ENG-3", "ENG-1"} {
+		want := "2026-12-14T19:42:09Z\t" + key + "\tcreated\tAda Lovelace"
+		if !strings.Contains(out, want) {
+			t.Errorf("no row starting %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestACreatedEventIsReadOffTheIssueOnCloud(t *testing.T) {
 	out, result, replayer := runActivityIn(t, site.Cloud,
 		"activity-created-recorded.cloud.json", "key in (AGL-8, AGL-9)",
