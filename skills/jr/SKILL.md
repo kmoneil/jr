@@ -164,8 +164,11 @@ An error is always shaped the same way and always carries a machine-stable
 
 Branch on `code`, never on `message`. `retryable` is `true` only for
 `RATE_LIMIT` and `REMOTE`; retrying anything else burns budget on a verdict that
-will not change. One `REMOTE` code is never retryable: `OUTCOME_UNKNOWN`, a
-write that may already have happened. Check whether it did before resending it.
+will not change. A `REMOTE` error is never retryable when a retry could apply a
+write twice: `OUTCOME_UNKNOWN`, a write that may already have happened (check
+whether it did before resending it), and an answer that could not be read to a
+write Jira accepted, whose message says the write was done. Read it back; do
+not send it again.
 
 ## Exit codes are your control flow
 

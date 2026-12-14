@@ -1229,6 +1229,18 @@ do not catch, add the test in the same change and cite it here.
   provably never left this process, keeps its ordinary code.
   **Enforced by:** `TestAWriteAnsweredWithA5xxHasAnUnknownOutcome`,
   `TestAWriteWhoseConnectionDroppedHasAnUnknownOutcome`.
+- **An answer that cannot be read to a write Jira accepted is never
+  retryable.** Every exit 9 starts retryable, and the writes that decode their
+  answer (issue create, comment and worklog add, attachment upload, every
+  sprint write) returned the decode error as it came: `MALFORMED_SPRINT` said
+  "the write succeeded" with `retryable` true, and a `MALFORMED_TIMESTAMP` on a
+  created comment said to correct the date in Jira. Each now goes through
+  `errs.Landed`, which clears `retryable`, leads the message with what was done
+  and replaces the remedy with where to read it. An unkeyed create still notes
+  the ledger, so the retry most likely to follow hears `POSSIBLE_DUPLICATE`.
+  **Enforced by:** `TestAnAnswerAfterAnAcceptedWriteIsNeverRetryable`,
+  `TestACreateWhoseAnswerNamesNoIssueIsNotRetryable`,
+  `TestASprintWriteWhoseAnswerCannotBeReadIsNotRetryable`.
 - **A delete whose resend finds nothing is not reported as missing.** The
   transport sends a DELETE again after a 5xx or a dropped connection, as HTTP
   allows, and Cloud answers a second delete of an issue, a comment, a worklog

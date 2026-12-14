@@ -1776,9 +1776,15 @@ Errors go to stderr in the requested format, always with a machine-stable
 
 `retryable` exists so an agent does not burn its budget retrying a syntax error,
 and does not give up on a 503. It is `true` only for `RATE_LIMIT` and `REMOTE`,
-and one `REMOTE` code is never retryable: `OUTCOME_UNKNOWN`, a write Jira may
-already have applied, which a second attempt could apply twice (see
-[Idempotency](#idempotency)). It is always present, never omitted when false.
+and two kinds of `REMOTE` error are never retryable, because a second attempt
+could apply a write twice. One is `OUTCOME_UNKNOWN`, a write Jira may already
+have applied (see [Idempotency](#idempotency)). The other is any error reading
+the answer to a write Jira accepted: an `issue create`, a comment or worklog
+added, a file uploaded or a sprint written, whose response would not decode
+(`MALFORMED_CREATE_RESPONSE`, `MALFORMED_SPRINT` and their kin) or carried a
+value this tool refuses (`MALFORMED_TIMESTAMP`). The write is done, the message
+leads with what happened, and the remedy says where to read it. It is always
+present, never omitted when false.
 
 `detail` and `remedy` are present when there is something useful to say.
 `request-id` is present for any failure that reached Jira.

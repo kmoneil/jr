@@ -73,10 +73,28 @@ func New(exit exitcode.Code, code, format string, args ...any) *Error {
 		Exit:    exit,
 		Code:    code,
 		Message: fmt.Sprintf(format, args...),
-		// Only the transport marks an error retryable, and only for the
-		// classes where retrying can actually succeed.
+		// Every exit 9 starts retryable. The ones where a retry would repeat
+		// a write clear it: OUTCOME_UNKNOWN in the transport, Landed here.
 		Retryable: exit == exitcode.RateLimit || exit == exitcode.Remote,
 	}
+}
+
+// Landed is an error raised reading the answer to a write Jira accepted: the
+// response would not decode, or a value in it would not convert. The write is
+// done, so the error is never retryable, whatever its exit status says. Running
+// the command again applies the write a second time, and retryable true is an
+// instruction to do exactly that.
+//
+// done says what is known to have happened and leads the message, so a caller
+// reading only the message learns the write landed. remedy replaces the
+// error's own, which was written for a read and says to correct something and
+// ask again.
+func Landed(err error, done, remedy string) *Error {
+	e := *Coerce(err)
+	e.Message = done + ", but " + e.Message
+	e.Remedy = remedy
+	e.Retryable = false
+	return &e
 }
 
 // Usage reports bad flags, missing required input, or an unsupported

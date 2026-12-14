@@ -170,8 +170,11 @@ Four fields do most of the work:
   a typo you can fix by reading it, and one that lists none is saying it has
   nothing close rather than that it did not look.
 - **`retryable`** is `true` only for `RATE_LIMIT` and `REMOTE`. Everything else
-  will fail identically if you run it again, and one `REMOTE` code is never
-  retryable: `OUTCOME_UNKNOWN`, a write that may already have happened.
+  will fail identically if you run it again. A `REMOTE` error is never
+  retryable when a second attempt could apply a write twice:
+  `OUTCOME_UNKNOWN`, a write that may already have happened, and an answer
+  this tool could not read to a write Jira accepted, whose message starts by
+  saying the write was done.
 
 Errors go to **stderr**, in whatever `--format` you asked for, and a failing
 command writes **nothing at all** to stdout. So this is always safe:

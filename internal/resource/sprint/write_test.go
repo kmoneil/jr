@@ -4,6 +4,8 @@ package sprint_test
 
 import (
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -621,4 +623,66 @@ func recordedCommand(
 		t.Fatalf("new client: %v", err)
 	}
 	return cmd, &recordedReplayer{Replayer: replayer, conn: conn, cassette: cassette}
+}
+
+// TestASprintWriteWhoseAnswerCannotBeReadIsNotRetryable is a create Jira
+// accepted, answered in each of the two ways that cannot be read: a body naming
+// no sprint, and an end date this tool refuses (year 9999, which the check in
+// PR 309 turned away). Every exit 9 used to be retryable, so both told an agent
+// to create the sprint again.
+func TestASprintWriteWhoseAnswerCannotBeReadIsNotRetryable(t *testing.T) {
+	for _, c := range []struct{ name, body, code string }{
+		{"empty", `{}`, "MALFORMED_SPRINT"},
+		{
+			"far end date",
+			`{"id":102,"name":"ENG Sprint 6","state":"future","originBoardId":99,` +
+				`"startDate":"2026-07-15T09:00:00.000-0500",` +
+				`"endDate":"9999-12-31T23:00:00.000-0500"}`,
+			"MALFORMED_TIMESTAMP",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var sent int
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				sent++
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, c.body)
+			}))
+			defer srv.Close()
+			conn, err := transport.New(transport.Options{BaseURL: srv.URL, Retries: -1})
+			if err != nil {
+				t.Fatalf("new client: %v", err)
+			}
+			cmd, _ := registry.Lookup("sprint.create")
+			flags := registry.NewFlags()
+			flags.SetString("start", "2026-07-15T09:00:00Z")
+			flags.SetString("end", "2026-07-29T09:00:00Z")
+			_, err = cmd.Run(t.Context(), &registry.Invocation{
+				Jira:  &stubSession{conn: conn, kind: site.DataCenter, board: "99"},
+				Args:  []string{"ENG Sprint 6"},
+				Flags: flags, Stderr: io.Discard, Progress: registry.NoProgress,
+			})
+			if err == nil {
+				t.Fatal("an answer that could not be read was reported as success")
+			}
+			e := errs.Coerce(err)
+			if e.Code != c.code {
+				t.Errorf("code = %q, want %q", e.Code, c.code)
+			}
+			if e.Retryable {
+				t.Errorf("%s is retryable after a create Jira accepted", e.Code)
+			}
+			if !strings.HasPrefix(e.Message, "the sprint write succeeded") {
+				t.Errorf("message %q does not say the write landed", e.Message)
+			}
+			if !strings.Contains(e.Remedy, "do not send it again") {
+				t.Errorf("remedy %q invites another create", e.Remedy)
+			}
+			if sent != 1 {
+				t.Errorf("sent %d creates, want 1", sent)
+			}
+		})
+	}
 }
