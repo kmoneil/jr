@@ -10,6 +10,7 @@ package issue
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strings"
 
@@ -388,14 +389,18 @@ func (c *Client) Create(ctx context.Context, req transport.Request) (Created, er
 
 	var made Created
 	if err := json.Unmarshal(resp.Body, &made); err != nil || made.Key == "" {
-		return Created{}, errs.Remote("MALFORMED_CREATE_RESPONSE",
+		return Created{}, errs.Landed(errs.Remote(createUnread,
 			"%s did not report the issue it created", req.Path).
-			WithRequestID(resp.RequestID).
-			WithDetail("the issue may exist; check the project before retrying").
-			Wrap(err)
+			WithRequestID(resp.RequestID).Wrap(err),
+			"the issue was created",
+			"do not send the create again; find the issue among the project's "+
+				"newest before doing anything else")
 	}
 	return made, nil
 }
+
+// createUnread is a create Jira accepted whose answer did not name the issue.
+const createUnread = "MALFORMED_CREATE_RESPONSE"
 
 func runCreate(ctx context.Context, inv *registry.Invocation) (*render.Doc, error) {
 	if inv.Jira == nil {
@@ -474,22 +479,7 @@ func createWithLedger(
 	siteURL := client.Site.BaseURL
 
 	if key == "" {
-		// No key means no protection, per §6.3 — but an identical create that
-		// just succeeded is worth saying out loud. It is a warning and not a
-		// refusal: two deliberate identical issues are a legitimate thing to
-		// want, and a caller who did not ask for idempotency does not silently
-		// get it.
-		derived := idem.DeriveKey(KindCreate, siteURL, string(req.Body))
-		warnIfRecent(inv, ledger, siteURL, derived)
-
-		made, err := client.Create(ctx, req)
-		if err != nil {
-			return Created{}, err
-		}
-		// Recorded, not claimed. Without this the warning above could never
-		// fire, because nothing would ever have written the entry it looks for.
-		_ = ledger.Note(siteURL, derived, encodeCreated(made))
-		return made, nil
+		return createUnkeyed(ctx, inv, client, req)
 	}
 
 	out, err := ledger.Claim(siteURL, key, KindCreate)
@@ -501,6 +491,11 @@ func createWithLedger(
 		made, err := decodeCreated(out.Entry.Result)
 		if err != nil {
 			return Created{}, err
+		}
+		if made.Key == "" {
+			return Created{}, errs.Runtime("LEDGER_ENTRY_EMPTY",
+				"the ledger recorded no issue for key %q", key).
+				WithRemedy("check the project; the issue may exist")
 		}
 		made.Replayed = true
 		return made, nil
@@ -547,6 +542,36 @@ func createWithLedger(
 	return made, nil
 }
 
+// createUnkeyed is a create with no idempotency key.
+//
+// No key means no protection, per §6.3, but an identical create that just
+// succeeded is worth saying out loud. It is a warning and not a refusal: two
+// deliberate identical issues are a legitimate thing to want, and a caller who
+// did not ask for idempotency does not silently get it.
+func createUnkeyed(
+	ctx context.Context, inv *registry.Invocation, client *Client, req transport.Request,
+) (Created, error) {
+	ledger := inv.Jira.Idempotency()
+	siteURL := client.Site.BaseURL
+	derived := idem.DeriveKey(KindCreate, siteURL, string(req.Body))
+	warnIfRecent(inv, ledger, siteURL, derived)
+
+	made, err := client.Create(ctx, req)
+	if err != nil {
+		// An issue exists that nothing here can name. Noted all the same, so
+		// the retry this error is most likely to provoke still hears that an
+		// identical create landed moments ago.
+		if e, ok := errors.AsType[*errs.Error](err); ok && e.Code == createUnread {
+			_ = ledger.Note(siteURL, derived, encodeCreated(Created{}))
+		}
+		return Created{}, err
+	}
+	// Recorded, not claimed. Without this the warning above could never fire,
+	// because nothing would ever have written the entry it looks for.
+	_ = ledger.Note(siteURL, derived, encodeCreated(made))
+	return made, nil
+}
+
 // warnIfRecent implements the unkeyed check from §6.3.
 func warnIfRecent(inv *registry.Invocation, ledger *idem.Ledger, siteURL, derived string) {
 	entry, found, err := ledger.Recent(siteURL, derived, idem.RecentWindow)
@@ -555,6 +580,12 @@ func warnIfRecent(inv *registry.Invocation, ledger *idem.Ledger, siteURL, derive
 	}
 	made, err := decodeCreated(entry.Result)
 	if err != nil {
+		return
+	}
+	if made.Key == "" {
+		warn(inv, "POSSIBLE_DUPLICATE",
+			"an identical create was accepted moments ago, and its answer did not "+
+				"say which issue it made")
 		return
 	}
 	warn(inv, "POSSIBLE_DUPLICATE",
@@ -1651,9 +1682,13 @@ func encodeCreated(made Created) string {
 	return string(data)
 }
 
+// decodeCreated reads what encodeCreated wrote. An entry that is JSON naming
+// no key is a create Jira accepted without saying what it made, and decodes to
+// a Created with an empty Key. It is not a bare key: reading
+// `{"id":"","key":""}` as one named an issue that does not exist.
 func decodeCreated(stored string) (Created, error) {
 	var made Created
-	if err := json.Unmarshal([]byte(stored), &made); err == nil && made.Key != "" {
+	if err := json.Unmarshal([]byte(stored), &made); err == nil {
 		return made, nil
 	}
 	// An entry written before this shape existed, or one edited by hand, holds

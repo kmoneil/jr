@@ -280,17 +280,18 @@ func runCommentAdd(ctx context.Context, inv *registry.Invocation) (*render.Doc, 
 
 	// The created comment comes back in full, so its id is reported rather than
 	// left for the caller to find by listing again.
+	done := "the comment was added to " + inv.Args[0]
+	remedy := "do not send it again; `" + buildinfo.App + " issue comment list " +
+		inv.Args[0] + "` reports it"
 	var raw rawComment
 	if err := json.Unmarshal(resp.Body, &raw); err != nil || raw.ID == "" {
-		return nil, errs.Remote("MALFORMED_COMMENT_RESPONSE",
+		return nil, errs.Landed(errs.Remote("MALFORMED_COMMENT_RESPONSE",
 			"%s did not report the comment it created", req.Path).
-			WithRequestID(resp.RequestID).
-			WithDetail("the comment may exist; list them before retrying").
-			Wrap(err)
+			WithRequestID(resp.RequestID).Wrap(err), done, remedy)
 	}
 	comment, err := raw.convert(echoMode(client.Body))
 	if err != nil {
-		return nil, err
+		return nil, errs.Landed(err, done, remedy)
 	}
 	sayBody(client.Warn, commentOwner(inv.Args[0], comment.ID), comment.note)
 

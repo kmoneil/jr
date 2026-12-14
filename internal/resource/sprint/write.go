@@ -442,18 +442,19 @@ func (c *Client) applied(
 		return Sprint{}, err
 	}
 
+	const done = "the sprint write succeeded"
+	remedy := "the write is done, so do not send it again; `" + buildinfo.App +
+		" sprint list` reports the sprint as the server holds it"
 	var raw rawSprint
 	if err := json.Unmarshal(resp.Body, &raw); err != nil || raw.ID.String() == "" {
-		return Sprint{}, errs.Remote("MALFORMED_SPRINT",
-			"the write succeeded and its response is not a usable sprint").
+		return Sprint{}, errs.Landed(errs.Remote("MALFORMED_SPRINT",
+			"its response is not a usable sprint").
 			WithDetail("%s %s", req.Method, req.Path).
-			WithRemedy("`%s sprint list` reports the sprint as the server holds it",
-				buildinfo.App).
-			WithRequestID(resp.RequestID).Wrap(err)
+			WithRequestID(resp.RequestID).Wrap(err), done, remedy)
 	}
 	out, err := raw.convert()
 	if err != nil {
-		return Sprint{}, err
+		return Sprint{}, errs.Landed(err, done, remedy)
 	}
 	if out.Board == "" {
 		out.Board = fallbackBoard

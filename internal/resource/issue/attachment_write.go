@@ -304,17 +304,18 @@ func runAttachmentUpload(ctx context.Context, inv *registry.Invocation) (*render
 
 	// Jira answers with an array of one: the endpoint accepts several files per
 	// request even though this command sends one.
+	done := "the upload to " + key + " was accepted"
+	remedy := "the file is attached, so do not upload it again; `" + buildinfo.App +
+		" issue attachment list " + key + "` reports it"
 	var created []rawAttachment
 	if err := json.Unmarshal(resp.Body, &created); err != nil || len(created) == 0 {
-		return nil, errs.Remote("MALFORMED_UPLOAD_RESPONSE",
+		return nil, errs.Landed(errs.Remote("MALFORMED_UPLOAD_RESPONSE",
 			"%s did not report the attachment it created", req.Path).
-			WithRequestID(resp.RequestID).
-			WithDetail("the file may be attached; list them before retrying").
-			Wrap(err)
+			WithRequestID(resp.RequestID).Wrap(err), done, remedy)
 	}
 	attached, err := created[0].convert()
 	if err != nil {
-		return nil, err
+		return nil, errs.Landed(err, done, remedy)
 	}
 
 	return readBackPrecondition(ctx, inv, client, key,

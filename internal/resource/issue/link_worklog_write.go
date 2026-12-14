@@ -402,17 +402,18 @@ func runWorklogAdd(ctx context.Context, inv *registry.Invocation) (*render.Doc, 
 		return nil, err
 	}
 
+	done := "the worklog was added to " + inv.Args[0]
+	remedy := "do not send it again; `" + buildinfo.App + " issue worklog list " +
+		inv.Args[0] + "` reports it"
 	var raw rawWorklog
 	if err := json.Unmarshal(resp.Body, &raw); err != nil || raw.ID == "" {
-		return nil, errs.Remote("MALFORMED_WORKLOG_RESPONSE",
+		return nil, errs.Landed(errs.Remote("MALFORMED_WORKLOG_RESPONSE",
 			"%s did not report the worklog it created", req.Path).
-			WithRequestID(resp.RequestID).
-			WithDetail("the entry may exist; list them before retrying").
-			Wrap(err)
+			WithRequestID(resp.RequestID).Wrap(err), done, remedy)
 	}
 	logged, err := raw.convert(echoMode(client.Body))
 	if err != nil {
-		return nil, err
+		return nil, errs.Landed(err, done, remedy)
 	}
 	sayBody(client.Warn, worklogOwner(inv.Args[0], logged.ID), logged.note)
 
