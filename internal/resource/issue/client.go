@@ -101,6 +101,11 @@ type FieldInfo struct {
 	// the zone --tz names. A `date` is not one. A calendar date has no zone,
 	// and Jira already sends it as YYYY-MM-DD.
 	Instant bool
+	// Sprint says the catalogue types the field as Jira Software's sprint
+	// field, so a Cloud value, an array of sprint objects, is read as
+	// sprints rather than as objects that merely look like them. See
+	// cloudSprints.
+	Sprint bool
 }
 
 // ListOptions is one `issue list` request.

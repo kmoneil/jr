@@ -1028,7 +1028,10 @@ func validateFields(ctx context.Context, inv *registry.Invocation) error {
 	known := make(map[string]FieldInfo, len(resolved))
 	for _, id := range resolved {
 		if f, err := catalogue.Resolve(id); err == nil {
-			known[id] = FieldInfo{Name: f.Name, Instant: f.Type == "datetime"}
+			known[id] = FieldInfo{
+				Name: f.Name, Instant: f.Type == "datetime",
+				Sprint: f.CustomType == sprintCustomType,
+			}
 		}
 	}
 	inv.SetValue(fieldInfoKey, known)

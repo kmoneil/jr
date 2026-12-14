@@ -888,6 +888,9 @@ func extraFields(data json.RawMessage, names []string, known map[string]FieldInf
 		if refs, ok := sprintValue(raw); ok {
 			f.sprints = refs
 			f.Value = joinSprintNames(refs)
+		} else if refs, ok := cloudSprints(raw, info); ok {
+			f.sprints = refs
+			f.Value = joinSprintNames(refs)
 		} else if info.Instant {
 			value, err := normalizeTime(name, f.Value)
 			if err != nil {
@@ -907,9 +910,9 @@ func extraFields(data json.RawMessage, names []string, known map[string]FieldInf
 // array of Java toString dumps and nothing else.
 //
 // Cloud sends an array of objects for the same field, which does not decode
-// into []string and so falls through to `scalarize`, whose map branch already
-// reduces each one to its name. Neither deployment is special-cased; the shape
-// of the value decides.
+// into []string. cloudSprints reads that, anchored on the catalogue rather than
+// on the value. Neither deployment is special-cased: Data Center's value
+// carries its own anchor, and Cloud's is in the catalogue.
 func sprintValue(raw json.RawMessage) ([]sprintRef, bool) {
 	if len(raw) == 0 {
 		return nil, false

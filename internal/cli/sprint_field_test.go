@@ -166,8 +166,12 @@ func TestASprintColumnHoldsTheNames(t *testing.T) {
 }
 
 // cloudSprintJira is the same field as Cloud sends it: an array of objects,
-// not of strings. Cloud never had this defect, and the point of this stub is
-// that the fix did not give it one.
+// not of strings, beside a field that looks like one and is not.
+//
+// customfield_10030 holds objects with id, name and state too, and the
+// catalogue types it as something other than the sprint field. It is the
+// guard on the anchor: Cloud's sprint value is recognised by the catalogue's
+// type, never by its shape.
 func cloudSprintJira(t *testing.T) string {
 	t.Helper()
 
@@ -184,7 +188,10 @@ func cloudSprintJira(t *testing.T) string {
 			_, _ = w.Write([]byte(`[
 				{"id":"customfield_10020","name":"Sprint","custom":true,
 				 "schema":{"type":"array","items":"json",
-				 "custom":"com.pyxis.greenhopper.jira:gh-sprint"}}
+				 "custom":"com.pyxis.greenhopper.jira:gh-sprint"}},
+				{"id":"customfield_10030","name":"Release train","custom":true,
+				 "schema":{"type":"array","items":"json",
+				 "custom":"com.example.trains:train"}}
 			]`))
 		default:
 			_, _ = w.Write([]byte(`{"id":"1","key":"ENG-1","fields":{` +
@@ -195,6 +202,8 @@ func cloudSprintJira(t *testing.T) string {
 				`"customfield_10020":[` +
 				`{"id":12345,"name":"Team Sprint 3","state":"closed"},` +
 				`{"id":12346,"name":"Team Sprint 4","state":"active"}` +
+				`],"customfield_10030":[` +
+				`{"id":7,"name":"Train 7","state":"active"}` +
 				`]}}`))
 		}
 	}))
@@ -202,24 +211,31 @@ func cloudSprintJira(t *testing.T) string {
 	return srv.URL
 }
 
-// TestACloudSprintFieldStillScalarizes pins the deployment that was never
-// broken. scalarizeValue's map branch picks `name` out of each object, and the
-// sprint parse cannot reach a value that is not an array of strings, so Cloud
-// renders exactly as it did before this change.
-func TestACloudSprintFieldStillScalarizes(t *testing.T) {
+// TestACloudSprintFieldHasDataCentersShape is t303 through the binary. This
+// test used to pin the split, Cloud's sprint field as a line of names beside
+// Data Center's elements, on the reasoning that Cloud's value was never broken.
+// It was not broken, but it was a different shape, and a caller reading state
+// to find the live sprint had to know which deployment answered. The
+// catalogue's gh-sprint type is the anchor, so a look-alike field beside it
+// keeps rendering as it arrives.
+func TestACloudSprintFieldHasDataCentersShape(t *testing.T) {
 	url := cloudSprintJira(t)
 	env := credentialed(t)
 	mustRun(t, env, "context", "create", "work", "--site", url, "--project", "ENG")
 
-	got := mustRun(t, env, "issue", "get", "ENG-1", "--field", "Sprint")
+	got := mustRun(t, env, "issue", "get", "ENG-1",
+		"--field", "Sprint", "--field", "Release train")
 
-	if !strings.Contains(got.stdout, "Team Sprint 3, Team Sprint 4") {
-		t.Errorf("a Cloud sprint field no longer reports its names:\n%s", got.stdout)
+	for _, want := range []string{
+		`<sprint id="12345" state="closed">Team Sprint 3</sprint>`,
+		`<sprint id="12346" state="active">Team Sprint 4</sprint>`,
+	} {
+		if !strings.Contains(got.stdout, want) {
+			t.Errorf("no %s in:\n%s", want, got.stdout)
+		}
 	}
-	// The structured rendering is Data Center's answer to Data Center's
-	// problem. Cloud's value was never a dump, so it does not acquire an
-	// element the contract would then owe every Cloud consumer.
-	if strings.Contains(got.stdout, "<sprint ") {
-		t.Errorf("a Cloud sprint field was restructured:\n%s", got.stdout)
+	if !strings.Contains(got.stdout, `name="Release train">Train 7</customfield_10030>`) {
+		t.Errorf("a field that only looks like a sprint field was restructured:\n%s",
+			got.stdout)
 	}
 }
