@@ -773,6 +773,16 @@ do not catch, add the test in the same change and cite it here.
   **Enforced by:** `TestAColouredHeadingNoLongerCostsTheRecord`,
   `TestATSVColumnStillRefusesADocument`, `TestAStructuredListCarriesTheDocument`,
   `TestTheFeedWarnsOnlyAboutBodiesItWrites`.
+- **A lossy body is asked for by name and says it is lossy.** Only
+  `--lossy-body` drops anything from a body, and only the marks markdown has no
+  spelling for that this tool knows by name; an unknown mark, a merged cell or a
+  layout is treated as it is without the flag. A body something was dropped from
+  carries `lossy="true"` and a `BODY_MARKS_DROPPED` warning naming the marks; one
+  nothing was dropped from carries neither, so the attribute's absence still
+  means the markdown is the whole document (issue 315).
+  **Enforced by:** `TestEveryMarkMarkdownCannotHoldIsDroppedAndCounted`,
+  `TestOnlyMarksAreDropped`, `TestABodyWithNothingToDropIsNotCalledLossy`,
+  `TestLossyBodyReadsAColouredHeadingAsMarkdown`, `TestLossyBodyOnAListRow`.
 - **A field the server did not send is absent, not defaulted.** A `bool` cannot
   hold "not said", so `hasScreen` and `isPrivate` are `*bool` and the attribute
   is written only when the server sent one. An absence needs a documented

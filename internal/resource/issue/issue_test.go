@@ -2854,6 +2854,7 @@ var notAFilter = map[string]string{
 	// might be about writing, and a flag that narrows nothing must not be
 	// offered as a way past the unbounded-query guard however useful it is.
 	"precondition": "it encodes a timestamp the row already carries",
+	"lossy-body":   "it changes how a body is written, not which rows there are",
 	// It makes each row bigger and the set no smaller, which is the opposite
 	// of what the guard is for. Offering it as a way past an unbounded query
 	// would be the worst possible advice: a whole-instance sweep that also

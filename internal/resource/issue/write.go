@@ -50,7 +50,7 @@ func init() {
 // write verbs echo, and a file with no tag compiles into every profile: a
 // reader binary carried this function and could never reach it.
 func echoMode(mode BodyMode) BodyMode {
-	if mode == ModeRaw {
+	if mode.base() == ModeRaw {
 		return ModeRaw
 	}
 	return ModeEcho

@@ -20,10 +20,13 @@ import (
 // Kinds and schema versions this resource emits. Bump a version in the same
 // commit that changes the corresponding golden file.
 const (
-	KindList    = "issue.list"
-	VersionList = 10
+	KindList = "issue.list"
+	// v11 adds `lossy` to the description and to a comment's body, written
+	// when --lossy-body dropped a mark from it (issue 315).
+	VersionList = 11
 	KindGet     = "issue.get"
-	VersionGet  = 12
+	// v13 adds `lossy`, as issue.list v11 does.
+	VersionGet = 13
 )
 
 // Body formats a description can arrive in.
@@ -41,9 +44,38 @@ const (
 	BodyADF = "adf"
 	// BodyMarkdown is a Cloud document converted by internal/adf. The
 	// conversion is lossless or it fails, so a body reported as markdown holds
-	// everything the document did.
+	// everything the document did, unless it also says lossy="true", which
+	// only a caller who passed --lossy-body ever sees.
 	BodyMarkdown = "markdown"
 )
+
+// lossyAttr is the attribute a body carries when --lossy-body dropped a mark
+// from it. Absent means the markdown holds everything the document did, so a
+// caller about to write the body back can tell a copy from a reading.
+const lossyAttr = "lossy"
+
+// bodyNote is what a command says on stderr about one body, when it writes the
+// record carrying it. The zero value says nothing.
+type bodyNote struct {
+	// kept is why the body is the document rather than markdown.
+	kept *errs.Error
+	// dropped is what --lossy-body left out of the markdown.
+	dropped adf.Dropped
+}
+
+// lossy is the value of the body's lossy attribute: "true" when a mark was
+// dropped, and empty, which writes no attribute, when none was.
+func (n bodyNote) lossy() string {
+	if n.dropped.Any() {
+		return "true"
+	}
+	return ""
+}
+
+// lossyField declares lossyAttr on a body's schema.
+func lossyField() render.Field {
+	return render.Field{Name: lossyAttr, Type: render.TypeBool, Optional: true}
+}
 
 // BodyMode says how a Cloud body is reported.
 //
@@ -83,6 +115,8 @@ const (
 	ModeBounded
 	// ModeEcho converts, and reports the document itself rather than failing.
 	//
+	// The constants above are the modes. modeLossy below is not one of them.
+	//
 	// Only a write's echo uses it, and only because the write already
 	// happened. `issue comment add --body-format adf` with a document holding
 	// a coloured span created the comment and then exited 2 rendering it, and
@@ -92,6 +126,26 @@ const (
 	// comment.
 	ModeEcho
 )
+
+// modeLossy is set beside a mode by --lossy-body, and is not a mode of its own.
+//
+// It changes what a conversion may drop: the marks markdown has no spelling
+// for, which issue 315 asked to trade for a body that can be read without
+// walking a document. What happens to a body that still cannot be markdown
+// after that is the mode's to decide, exactly as it is without the flag, so a
+// TSV column still refuses one and a bound still cannot cut one. That is why
+// this is a bit beside the mode rather than three more modes.
+const modeLossy BodyMode = 1 << 8
+
+// lossy reports whether --lossy-body asked for marks to be dropped.
+func (m BodyMode) lossy() bool { return m&modeLossy != 0 }
+
+// base is the mode without modeLossy, which is what every comparison against
+// the constants above has to read.
+func (m BodyMode) base() BodyMode { return m &^ modeLossy }
+
+// as is base swapped for another mode, keeping modeLossy as it was.
+func (m BodyMode) as(base BodyMode) BodyMode { return base | m&modeLossy }
 
 // Issue is one issue, in the shape this tool reports rather than the shape
 // Jira returns.
@@ -116,10 +170,11 @@ type Issue struct {
 	Description string
 	// BodyFormat names the markup Description is in: wiki, markdown, or adf.
 	BodyFormat string
-	// descriptionKept is why Description is the document rather than
-	// markdown, and nil when it is not. Unexported because it is said on
-	// stderr when the record is written, never in the record.
-	descriptionKept *errs.Error
+	// descriptionNote is why Description is the document rather than
+	// markdown, or what --lossy-body dropped from it, and says nothing when
+	// neither happened. Unexported because it is said on stderr when the
+	// record is written; only its lossy attribute is in the record.
+	descriptionNote bodyNote
 	Resolution      string
 	Parent          string
 	Components      []string
@@ -444,7 +499,7 @@ func (r rawIssue) convert(mode BodyMode) (Issue, error) {
 	for _, v := range r.Fields.FixVersions {
 		out.FixVersions = append(out.FixVersions, v.Name)
 	}
-	out.Description, out.BodyFormat, out.descriptionKept, err = decodeDescription(
+	out.Description, out.BodyFormat, out.descriptionNote, err = decodeDescription(
 		r.Fields.Description, mode)
 	if err != nil {
 		return Issue{}, err
@@ -461,15 +516,18 @@ func (r rawIssue) convert(mode BodyMode) (Issue, error) {
 // markdown unless the caller asked for the document itself.
 //
 // The format attribute names what the caller got either way, so nothing has to
-// be guessed from the shape of the text. kept is why a Cloud body came back as
-// the document under ModeFallback or ModeEcho, and nil for every other body.
+// be guessed from the shape of the text. note says why a Cloud body came back
+// as the document under ModeFallback or ModeEcho, or what modeLossy dropped
+// from one that came back as markdown, and nothing for every other body.
 func decodeDescription(
 	raw json.RawMessage, mode BodyMode,
-) (text, format string, kept *errs.Error, err error) {
+) (text, format string, note bodyNote, err error) {
+	lossy := mode.lossy()
+	mode = mode.base()
 	trimmed := strings.TrimSpace(string(raw))
 	switch {
 	case trimmed == "" || trimmed == "null":
-		return "", "", nil, nil
+		return "", "", bodyNote{}, nil
 	case trimmed[0] == '"':
 		var s string
 		if err := json.Unmarshal(raw, &s); err != nil {
@@ -478,35 +536,45 @@ func decodeDescription(
 			// "cannot happen" is a claim, and returning the undecoded bytes as
 			// if they were the markup would make a broken body look like a
 			// body with quotes in it.
-			return "", "", nil, errs.Remote("MALFORMED_BODY",
+			return "", "", bodyNote{}, errs.Remote("MALFORMED_BODY",
 				"Jira returned a body this tool cannot read").
 				Wrap(err)
 		}
-		return s, BodyWiki, nil, nil
+		return s, BodyWiki, bodyNote{}, nil
 	case mode == ModeRaw:
-		return trimmed, BodyADF, nil, nil
+		return trimmed, BodyADF, bodyNote{}, nil
 	}
 
 	doc, err := adf.Parse(raw)
 	if err != nil {
 		if mode == ModeEcho {
-			return trimmed, BodyADF, errs.Coerce(err), nil
+			return trimmed, BodyADF, bodyNote{kept: errs.Coerce(err)}, nil
 		}
-		return "", "", nil, err
+		return "", "", bodyNote{}, err
 	}
-	markdown, err := adf.ToMarkdown(doc)
+	markdown, dropped, err := toMarkdown(doc, lossy)
 	if err != nil {
 		if mode == ModeEcho || mode == ModeFallback {
-			return trimmed, BodyADF, errs.Coerce(err), nil
+			return trimmed, BodyADF, bodyNote{kept: errs.Coerce(err)}, nil
 		}
-		return "", "", nil, refuseBody(mode, err)
+		return "", "", bodyNote{}, refuseBody(mode, err)
 	}
 	// A document that held nothing but empty paragraphs converts to no text,
 	// and no text is no description — the same answer an absent field gives.
 	if markdown == "" {
-		return "", "", nil, nil
+		return "", "", bodyNote{}, nil
 	}
-	return markdown, BodyMarkdown, nil, nil
+	return markdown, BodyMarkdown, bodyNote{dropped: dropped}, nil
+}
+
+// toMarkdown is the conversion a mode asks for: lossless, or with the marks
+// markdown cannot hold dropped when --lossy-body was passed.
+func toMarkdown(doc adf.Node, lossy bool) (string, adf.Dropped, error) {
+	if lossy {
+		return adf.ToLossyMarkdown(doc)
+	}
+	markdown, err := adf.ToMarkdown(doc)
+	return markdown, adf.Dropped{}, err
 }
 
 // refuseBody is the conversion's refusal with a remedy for the mode that made
@@ -944,6 +1012,7 @@ func (i Issue) Node() *render.Node {
 	if i.Description != "" {
 		n.Child(render.El("description").
 			Attr("format", i.BodyFormat).
+			AttrIf(lossyAttr, i.descriptionNote.lossy()).
 			SetCDATA(i.Description))
 	}
 

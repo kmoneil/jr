@@ -17,8 +17,10 @@ import (
 
 // Kinds the comment commands emit.
 const (
-	KindCommentList    = "issue.comment.list"
-	VersionCommentList = 2
+	KindCommentList = "issue.comment.list"
+	// v3 adds `lossy` to a comment's body, written when --lossy-body dropped
+	// a mark from it (issue 315).
+	VersionCommentList = 3
 )
 
 func init() {
@@ -27,8 +29,13 @@ func init() {
 	render.RegisterSchema(KindCommentList, CommentSchema())
 }
 
-// CommentSchema is the shape of one comment.
-func CommentSchema() *render.Schema {
+// CommentSchema is the shape of one comment as a read reports it.
+func CommentSchema() *render.Schema { return commentSchema(readBodySchema("body")) }
+
+// commentSchema is a comment around the given body. A write's echo passes
+// bodySchema, since it never converts lossily and its kind has no reason to
+// move a version for a flag it does not declare.
+func commentSchema(body *render.Schema) *render.Schema {
 	return &render.Schema{
 		Element: "comment",
 		Attrs: []render.Field{
@@ -41,7 +48,7 @@ func CommentSchema() *render.Schema {
 			{Schema: authorSchema()},
 			{Schema: render.Leaf("created", render.TypeTimestamp)},
 			{Schema: render.Leaf("updated", render.TypeTimestamp)},
-			{Schema: bodySchema("body"), Optional: true},
+			{Schema: body, Optional: true},
 		},
 	}
 }
@@ -72,6 +79,14 @@ func bodySchema(element string) *render.Schema {
 	}
 }
 
+// readBodySchema is bodySchema for a read, which can say --lossy-body dropped
+// a mark from the body.
+func readBodySchema(element string) *render.Schema {
+	s := bodySchema(element)
+	s.Attrs = append(s.Attrs, lossyField())
+	return s
+}
+
 // rawBodyFlag is declared by every read that can carry a Cloud body.
 //
 // It is one flag rather than one per command because the question is the same
@@ -85,12 +100,48 @@ func rawBodyFlag() registry.Flag {
 	}
 }
 
-// bodyMode reads --raw-body for a command that writes one document. Without
-// the flag a body converts, and one markdown cannot hold comes back as the
-// document, because a document carries every body's format beside it.
+// lossyBodyFlagName drops the marks markdown has no spelling for, so a body
+// holding only those converts rather than coming back as the document.
+const lossyBodyFlagName = "lossy-body"
+
+// lossyBodyFlag is declared beside rawBodyFlag, by every read that can carry a
+// Cloud body, issue list included, whose TSV body column refuses a document.
+//
+// It is a flag rather than a context or environment setting, as issue 315
+// offered as a second choice, so that every invocation which drops something
+// says so where it is written: a script read later shows the trade it made.
+func lossyBodyFlag() registry.Flag {
+	return registry.Flag{
+		Name: lossyBodyFlagName, Type: registry.TypeBool,
+		Usage: "convert a Cloud body to markdown with the marks markdown cannot " +
+			`hold (colour, underline, and the like) dropped, said with lossy="true" ` +
+			"and a warning, rather than reporting the document",
+	}
+}
+
+// validateLossyBody refuses --lossy-body beside --raw-body: one asks for the
+// document exactly and the other for markdown that is not, and honouring both
+// would mean ignoring one.
+func validateLossyBody(inv *registry.Invocation) error {
+	if inv.Flags.Bool(lossyBodyFlagName) && inv.Flags.Bool("raw-body") {
+		return errs.Usage("LOSSY_BODY_AND_RAW_BODY",
+			"--lossy-body and --raw-body ask for two different bodies").
+			WithRemedy("pass --raw-body for the document Jira sent, or --lossy-body " +
+				"for markdown without the marks it cannot hold")
+	}
+	return nil
+}
+
+// bodyMode reads --raw-body and --lossy-body for a command that writes one
+// document. Without either a body converts, and one markdown cannot hold comes
+// back as the document, because a document carries every body's format beside
+// it. A command that declares neither flag reads false for both.
 func bodyMode(inv *registry.Invocation) BodyMode {
 	if inv.Flags.Bool("raw-body") {
 		return ModeRaw
+	}
+	if inv.Flags.Bool(lossyBodyFlagName) {
+		return ModeFallback | modeLossy
 	}
 	return ModeFallback
 }
@@ -107,8 +158,8 @@ func bodyMode(inv *registry.Invocation) BodyMode {
 // invocation reads XML and the rows go out as TSV.
 func collectionBodyMode(inv *registry.Invocation, out *render.Stream) BodyMode {
 	mode := bodyMode(inv)
-	if mode == ModeFallback && out.Format() == render.TSV {
-		return ModeMarkdown
+	if mode.base() == ModeFallback && out.Format() == render.TSV {
+		return mode.as(ModeMarkdown)
 	}
 	return mode
 }
@@ -129,9 +180,9 @@ type Comment struct {
 	// a caller reading a comment they think is public may be reading one that
 	// is not.
 	Visibility string
-	// kept is why Body is the document rather than markdown, nil when it is
-	// not, and said on stderr when the comment is written.
-	kept *errs.Error
+	// note is why Body is the document rather than markdown, or what
+	// --lossy-body dropped from it, said on stderr when the comment is written.
+	note bodyNote
 }
 
 // rawComment is the JSON both deployments return.
@@ -157,7 +208,7 @@ func (r rawComment) convert(mode BodyMode) (Comment, error) {
 		return Comment{}, err
 	}
 
-	body, format, kept, err := decodeDescription(r.Body, mode)
+	body, format, note, err := decodeDescription(r.Body, mode)
 	if err != nil {
 		return Comment{}, err
 	}
@@ -165,7 +216,7 @@ func (r rawComment) convert(mode BodyMode) (Comment, error) {
 		ID: r.ID, Author: r.Author.convert(),
 		Body: body, BodyFormat: format,
 		Created: created, Updated: updated,
-		kept: kept,
+		note: note,
 	}
 	if r.Visibility != nil && r.Visibility.Value != "" {
 		out.Visibility = r.Visibility.Type + ":" + r.Visibility.Value
@@ -190,6 +241,7 @@ func (c Comment) Node() *render.Node {
 		// element, with the markup named rather than guessed at.
 		n.Child(render.El("body").
 			Attr("format", c.BodyFormat).
+			AttrIf(lossyAttr, c.note.lossy()).
 			SetCDATA(c.Body))
 	}
 	return n
@@ -223,6 +275,12 @@ BODY_KEPT_AS_ADF warning naming it. A TSV column has no room to say a body is
 a document, so the default TSV refuses such a body by name. --raw-body emits
 every body as the document. The format attribute says which you have.
 
+--lossy-body converts a body whose only obstacle is a mark markdown cannot
+hold (colour, underline, sub- and superscript, an inline comment's highlight)
+by dropping those marks, in every format, TSV included. A body it dropped
+something from says lossy="true" and gets a BODY_MARKS_DROPPED warning naming
+the marks; one it still cannot convert is treated as it is without the flag.
+
 A restricted comment carries the role or group it is limited to. That is worth
 reading before quoting one: a comment that looks public in a list may not be.
 
@@ -231,6 +289,7 @@ Reading takes no write tag, so this is in every build.`),
 			buildinfo.App + " issue comment list ENG-101",
 			buildinfo.App + " issue comment list ENG-101 --format json --limit all",
 			buildinfo.App + " issue comment list ENG-101 --raw-body",
+			buildinfo.App + " issue comment list ENG-101 --lossy-body",
 		}, "\n"),
 		Args: []registry.Arg{{
 			Name: "key", Usage: "issue key, e.g. ENG-101", Required: true,
@@ -238,7 +297,7 @@ Reading takes no write tag, so this is in every build.`),
 		Flags: []registry.Flag{{
 			Name: "page-size", Type: registry.TypeInt,
 			Usage: "results per HTTP request, 1 to 100; transport tuning only",
-		}, rawBodyFlag()},
+		}, rawBodyFlag(), lossyBodyFlag()},
 		Paginated:      true,
 		NeedsJira:      true,
 		CollectionName: "comments",
@@ -252,6 +311,9 @@ Reading takes no write tag, so this is in every build.`),
 		},
 		Validate: func(_ context.Context, inv *registry.Invocation) error {
 			if err := requireIssueKey(inv); err != nil {
+				return err
+			}
+			if err := validateLossyBody(inv); err != nil {
 				return err
 			}
 			return requirePageSize(inv)
@@ -374,7 +436,7 @@ func runCommentList(
 			return page.Comments, page.Total, nil
 		},
 		func(c Comment) *render.Node {
-			sayKept(say, commentOwner(inv.Args[0], c.ID), c.kept)
+			sayBody(say, commentOwner(inv.Args[0], c.ID), c.note)
 			return c.Node()
 		})
 }

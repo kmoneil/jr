@@ -434,6 +434,23 @@ var flagWithNoObservableEffect = map[string]string{
 		"it writes the sprint shape `sprint get` writes, which is driven here",
 	"sprint.start/--tz": "driven as a dry run, which holds no timestamp; " +
 		"it writes the sprint shape `sprint get` writes, which is driven here",
+	// --lossy-body acts only on a Cloud body holding a mark markdown cannot
+	// hold, and sweepBody holds none. Giving it one would not fix this: the
+	// default read already reports such a body as the document, so --raw-body
+	// would read the same with and without and this exemption would move to
+	// it. Each read is driven instead against the recordings of the issue-305
+	// probe, a coloured heading, a coloured comment and an underlined note.
+	"issue.get/--lossy-body": "the sweep's body has no mark to drop; " +
+		"TestLossyBodyReadsAColouredHeadingAsMarkdown",
+	"issue.list/--lossy-body": "the sweep's body has no mark to drop; " +
+		"TestLossyBodyOnAListRow, against the same recording without it",
+	"issue.comment.list/--lossy-body": "the sweep's body has no mark to drop; " +
+		"TestLossyBodyReachesATSVColumn",
+	"issue.worklog.list/--lossy-body": "the sweep's body has no mark to drop; " +
+		"TestLossyBodyReachesATSVColumn",
+	"issue.activity/--lossy-body": "the sweep's body has no mark to drop; " +
+		"TestLossyBodyInTheFeed",
+
 	// The fixture's board runs two active sprints, so this is refused as
 	// ambiguous before it has a sprint to write, with the flag and without.
 	"sprint.current/--tz": "refused as AMBIGUOUS_SPRINT by this fixture before " +

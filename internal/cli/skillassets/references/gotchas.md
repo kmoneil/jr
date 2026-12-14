@@ -178,6 +178,21 @@ A TSV listing (`issue comment list`, `issue activity` by default) has no column
 for `format`, so it refuses such a body with `ADF_UNREPRESENTABLE` instead. Pass
 `--format json` and the same body comes back as the document.
 
+**To read such a body rather than walk it, pass `--lossy-body`.** When what kept
+it is a mark (colour, underline, superscript), the body converts to markdown with
+those marks dropped, in every format including TSV, says `lossy="true"` on its
+element, and stderr carries `BODY_MARKS_DROPPED` naming what went. Issue
+templates colour their headings, so this is usually the flag you want for
+reading stories. Do not write a `lossy="true"` body back to Jira: it would
+drop the colour for good. A body that still cannot be markdown (a merged table
+cell, a layout) comes back as the document either way.
+
+```console
+jr issue get ENG-1 --lossy-body
+# <description format="markdown" lossy="true"><![CDATA[### User Story ...
+# → BODY_MARKS_DROPPED: the description of ENG-1 is markdown without the marks ...
+```
+
 ## `text ~` is stemmed, unranked, and silent about stop words
 
 Measured against Jira 10.4.0 Data Center.

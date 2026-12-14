@@ -20,14 +20,14 @@ func init() {
 	render.RegisterSchema(KindAssign, AssignSchema())
 	render.RegisterSchema(KindWatch, WatchSchema())
 
-	render.RegisterSchema(KindCommentAdd, withPrecondition(withIssue(CommentSchema())))
+	render.RegisterSchema(KindCommentAdd, withPrecondition(withIssue(commentSchema(bodySchema("body")))))
 	render.RegisterSchema(KindCommentEdit, withPrecondition(subAckSchema("comment", "edited")))
 	render.RegisterSchema(KindCommentDelete, withPrecondition(subAckSchema("comment", "deleted")))
 
 	render.RegisterSchema(KindLinkAdd, LinkAddSchema())
 	render.RegisterSchema(KindLinkRemove, ackSchema("link", "id", "removed"))
 
-	render.RegisterSchema(KindWorklogAdd, withPrecondition(withIssue(WorklogSchema())))
+	render.RegisterSchema(KindWorklogAdd, withPrecondition(withIssue(worklogSchema(bodySchema("comment")))))
 	render.RegisterSchema(KindWorklogDelete, withPrecondition(subAckSchema("worklog", "deleted")))
 }
 

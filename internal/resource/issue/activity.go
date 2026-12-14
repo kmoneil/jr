@@ -21,8 +21,10 @@ import (
 const (
 	KindActivity = "issue.activity"
 	// v2 adds `truncated` and `length` to an event's body, written when
-	// --body-chars cut it. v3 adds the `created` event kind (issue 278).
-	VersionActivity = 3
+	// --body-chars cut it. v3 adds the `created` event kind (issue 278). v4
+	// adds `lossy` to an event's body, written when --lossy-body dropped a
+	// mark from it (issue 315).
+	VersionActivity = 4
 )
 
 // Event kinds. Closed, and extendable only by a schema bump, because branching
@@ -117,11 +119,12 @@ type Event struct {
 	TimeSpent string
 	Seconds   int
 
-	// kept is why Body is the document rather than markdown, and owner the
-	// name the warning gives the body. Both are empty for every other event,
-	// and both are cleared with the body under --no-body, since a body that is
-	// not written has nothing to warn about.
-	kept  *errs.Error
+	// note is why Body is the document rather than markdown, or what
+	// --lossy-body dropped from it, and owner the name the warning gives the
+	// body. Both are empty for every other event, and both are cleared with
+	// the body under --no-body, since a body that is not written has nothing
+	// to warn about.
+	note  bodyNote
 	owner string
 }
 
@@ -222,7 +225,7 @@ func eventsFrom(i Issue) []Event {
 		out = append(out, Event{
 			Kind: EventComment, At: c.Created, Issue: i.Key, Author: c.Author,
 			Body: c.Body, BodyFormat: c.BodyFormat,
-			kept: c.kept, owner: commentOwner(i.Key, c.ID),
+			note: c.note, owner: commentOwner(i.Key, c.ID),
 		})
 	}
 	for _, w := range i.Work {
@@ -230,7 +233,7 @@ func eventsFrom(i Issue) []Event {
 			Kind: EventWorklog, At: w.Started, Issue: i.Key, Author: w.Author,
 			TimeSpent: w.TimeSpent, Seconds: w.Seconds,
 			Body: w.Comment, BodyFormat: w.BodyFormat,
-			kept: w.kept, owner: worklogOwner(i.Key, w.ID),
+			note: w.note, owner: worklogOwner(i.Key, w.ID),
 		})
 	}
 	for _, c := range i.Changes {
@@ -438,7 +441,7 @@ feed that exits 3 is not the same answer as an empty feed that exits 0.`),
 			Usage: "drop events about this field, e.g. Rank on a groomed " +
 				"backlog; a comment and a worklog move no field and so are " +
 				"never dropped; wins over --" + changedFieldFlag,
-		}, rawBodyFlag(), {
+		}, rawBodyFlag(), lossyBodyFlag(), {
 			Name: noBodyFlag, Type: registry.TypeBool,
 			Usage: "drop comment and worklog text from the feed, keeping the " +
 				"events themselves; the body is the only unbounded column and " +
@@ -503,6 +506,9 @@ func validateActivity(ctx context.Context, inv *registry.Invocation) error {
 		return err
 	}
 	if err := validateBodyChars(inv); err != nil {
+		return err
+	}
+	if err := validateLossyBody(inv); err != nil {
 		return err
 	}
 	if err := resolveActivityWindow(ctx, inv); err != nil {
@@ -825,7 +831,7 @@ func runActivity(
 	say := warnFor(inv)
 	bounded, err := writeRows(inv, out, events,
 		func(e Event) *render.Node {
-			sayKept(say, e.owner, e.kept)
+			sayBody(say, e.owner, e.note)
 			return e.Node()
 		})
 	if err != nil {
@@ -991,7 +997,7 @@ func (w activityWant) selected(i Issue) []Event {
 		// ordering is what stops that becoming a silent change the first time
 		// one does.
 		if w.noBody {
-			e.Body, e.BodyFormat, e.kept = "", "", nil
+			e.Body, e.BodyFormat, e.note = "", "", bodyNote{}
 		}
 		if w.bodyChars > 0 {
 			e = e.boundBody(w.bodyChars)
