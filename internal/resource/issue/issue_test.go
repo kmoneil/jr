@@ -1971,6 +1971,9 @@ type stubSession struct {
 	// Zero is a sweep of one page, which is what a test about anything else
 	// wants.
 	candidates int
+	// createScreen is every field id beyond the typed ones that a Data Center
+	// create screen served by the stub holds. See createScreenServed.
+	createScreen []string
 }
 
 func (s *stubSession) Connect(context.Context) (*transport.Client, site.Info, error) {
@@ -2014,6 +2017,11 @@ func (s *stubSession) Metadata(context.Context) (*site.Metadata, error) {
 			client = s.metaClient
 		case s.doer != nil:
 			client = s.doer
+		}
+		// A recorded metaClient answers the screen from its recording; only
+		// a stub has one served.
+		if s.metaClient == nil && kind == site.DataCenter {
+			client = createScreenServed{inner: client, extra: s.createScreen}
 		}
 		s.meta = &site.Metadata{
 			Client: jqlChecked{
@@ -2098,6 +2106,53 @@ func (s *stubDoer) Do(_ context.Context, r transport.Request) (*transport.Respon
 	return &transport.Response{
 		Status: 200,
 		Body:   []byte(body),
+		Header: map[string][]string{"Content-Type": {"application/json"}},
+	}, nil
+}
+
+// createScreenServed answers the create screen a Data Center create reads
+// before it is sent (t411), on a stub metadata client, and passes everything
+// else to the client underneath.
+//
+// It is jqlChecked's reason again: every Data Center create reads its screen
+// now, and a stub built to answer a catalogue answers that with a catalogue, so
+// without this every create test fails on a request it was never about. The
+// screen holds every field the typed flags of issue create set, as the rig's
+// Task screen does, and the ids in extra. A test about the screen itself
+// replays a recording of one.
+type createScreenServed struct {
+	inner site.Doer
+	extra []string
+}
+
+// stubIssueTypes is the rig's ENG issue types, as createmeta lists them.
+const stubIssueTypes = `{"maxResults":100,"startAt":0,"total":5,"isLast":true,"values":[` +
+	`{"id":"10000","name":"Epic","subtask":false},` +
+	`{"id":"10001","name":"Story","subtask":false},` +
+	`{"id":"10002","name":"Task","subtask":false},` +
+	`{"id":"10003","name":"Sub-task","subtask":true},` +
+	`{"id":"10004","name":"Bug","subtask":false}]}`
+
+func (c createScreenServed) Do(ctx context.Context, r transport.Request) (*transport.Response, error) {
+	if !strings.Contains(r.Path, "/issue/createmeta/") {
+		return c.inner.Do(ctx, r)
+	}
+	body := stubIssueTypes
+	if !strings.HasSuffix(r.Path, "/issuetypes") {
+		ids := append([]string{
+			"project", "issuetype", "summary", "description", "priority",
+			"labels", "assignee", "reporter",
+		}, c.extra...)
+		values := make([]string, 0, len(ids))
+		for _, id := range ids {
+			values = append(values, fmt.Sprintf(
+				`{"fieldId":%q,"name":%q,"required":false,"schema":{"type":"string"}}`, id, id))
+		}
+		body = fmt.Sprintf(`{"maxResults":100,"startAt":0,"total":%d,"isLast":true,"values":[%s]}`,
+			len(values), strings.Join(values, ","))
+	}
+	return &transport.Response{
+		Status: 200, Body: []byte(body),
 		Header: map[string][]string{"Content-Type": {"application/json"}},
 	}, nil
 }

@@ -28,7 +28,8 @@ func TestTheRecordedDuplicateCreateIsAConversationAServerHad(t *testing.T) {
 	if !ok {
 		t.Fatal("issue create is not registered")
 	}
-	conn, replayer := recordedConn(t, "create-twice-recorded.datacenter.json")
+	conn, replayer := withCreateScreen(t, "create-twice-recorded.datacenter.json",
+		"createscreen-bug-recorded.datacenter.json", 2)
 	ledger := &idem.Ledger{Path: filepath.Join(t.TempDir(), "idempotency.toml")}
 
 	var stderr strings.Builder

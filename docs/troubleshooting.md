@@ -1704,6 +1704,18 @@ same check. The `detail` lists every field the screen does hold.
 $ jr issue edit ENG-1 --summary "New summary" --field 'Acceptance Criteria=* one'
 ```
 
+`jr issue create` is held to the create screen of the project and issue type
+the same way, read from `createmeta`:
+
+```console
+$ jr issue create --type Task --summary "Retry" --field 'Story Points=5'
+```
+
+`jr meta createmeta --project ENG --type Task` lists that screen. It is cached
+for a day, but a refusal is never made on the cached copy: a screen that lacks
+the field is read again from the site first, so a field added this morning is
+not refused on yesterday's answer.
+
 Drop the field and run the rest, or ask a Jira administrator to add it to the
 issue type's edit screen. A field on the create screen is not always on the
 edit screen: `jr meta createmeta` lists the first and says nothing about the
@@ -1714,8 +1726,9 @@ In a sequence, Jira would refuse at that step, after the steps before it had
 run, so the plan is refused instead.
 
 Cloud is not checked. A Cloud edit was measured setting fields the issue's edit
-screen does not list, so a check there would refuse writes Cloud makes. If Cloud
-does refuse one, the refusal comes back as `BAD_REQUEST` naming the field.
+screen does not list, and a Cloud create storing fields its create screen does
+not list, so a check there would refuse writes Cloud makes. If Cloud does
+refuse one, the refusal comes back as `BAD_REQUEST` naming the field.
 
 ### Setting a field `jr` has no flag for
 
