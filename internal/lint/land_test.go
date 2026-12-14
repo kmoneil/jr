@@ -208,3 +208,105 @@ func revParse(t *testing.T, dir, rev string) string {
 	}
 	return strings.TrimSpace(string(out))
 }
+
+// TestLandFromTheCloneWhileAWorktreeHoldsTheBranch is PR 294. The pull
+// request's branch was checked out in a worktree, where it had been built, and
+// land ran from the main clone. git would not switch to the branch there, the
+// failure was thrown away, and the fallback died on "a branch named ... already
+// exists", exit 128 with nothing merged. land now lands from the worktree
+// holding the branch.
+func TestLandFromTheCloneWhileAWorktreeHoldsTheBranch(t *testing.T) {
+	const branch = "feat/held"
+	origin, clone, head := landRepos(t, branch)
+	tree := filepath.Join(filepath.Dir(clone), "tree")
+	git(t, clone, "worktree", "add", "-q", tree, branch)
+
+	code, out, calls := runLand(t, clone, origin, branch, head)
+	if code != 0 {
+		t.Fatalf("land exited %d with the branch held by a worktree:\n%s", code, out)
+	}
+	if !strings.Contains(calls, "--match-head-commit "+head) {
+		t.Errorf("the merge did not name the branch's head %s:\n%s", head, calls)
+	}
+	if got := revParse(t, clone, "HEAD"); got == head {
+		t.Error("land switched the clone to the branch the worktree holds")
+	}
+}
+
+// TestLandResumesTheRebaseItStopped is the rebase land stops on a conflict and
+// asks a human to resolve. It said to continue the rebase and re-run land, and
+// the re-run could not succeed: the resolved branch is neither origin's head
+// nor a fast-forward of it, so the pull refused it with exit 128. land now
+// takes the branch as the rebase it started, pushes it over the head origin
+// had when it stopped, and lands it.
+func TestLandResumesTheRebaseItStopped(t *testing.T) {
+	const branch = "fix/conflict"
+	origin, clone, replaced := landRepos(t, branch)
+	// main changes the line the branch changes, so the rebase stops.
+	writeFile(t, clone, "change.txt", "main's version\n")
+	git(t, clone, "add", ".")
+	git(t, clone, "commit", "-q", "-m", "main's change")
+	git(t, clone, "push", "-q", "origin", "main")
+
+	code, out, calls := runLand(t, clone, origin, branch, replaced)
+	if code == 0 || !strings.Contains(out, "the rebase stopped") {
+		t.Fatalf("land did not stop on the conflict (exit %d), so this proves nothing:\n%s",
+			code, out)
+	}
+	if strings.Contains(calls, "pr merge") {
+		t.Fatalf("land asked to merge a rebase that stopped:\n%s", calls)
+	}
+
+	// What the human does: resolve, and continue.
+	writeFile(t, clone, "change.txt", "both versions\n")
+	git(t, clone, "add", ".")
+	git(t, clone, "-c", "core.editor=true", "rebase", "--continue")
+	resolved := revParse(t, clone, "HEAD")
+
+	code, out, calls = runLand(t, clone, origin, branch, replaced)
+	if code != 0 {
+		t.Fatalf("land could not finish the rebase it started, exit %d:\n%s", code, out)
+	}
+	if !strings.Contains(calls, "--match-head-commit "+resolved) {
+		t.Errorf("the merge did not name the resolved head %s:\n%s", resolved, calls)
+	}
+	if got, want := revParse(t, clone, "main^{tree}"), revParse(t, clone, resolved+"^{tree}"); got != want {
+		t.Errorf("main after landing holds tree %s, want the resolution's %s", got, want)
+	}
+}
+
+// TestLandWillNotResumeOverAHeadThatMoved keeps the resumption to the head
+// land rebased. Somebody pushed to the branch after the rebase stopped, and
+// pushing the resolution over it would discard their commit.
+func TestLandWillNotResumeOverAHeadThatMoved(t *testing.T) {
+	const branch = "fix/moved"
+	origin, clone, replaced := landRepos(t, branch)
+	writeFile(t, clone, "change.txt", "main's version\n")
+	git(t, clone, "add", ".")
+	git(t, clone, "commit", "-q", "-m", "main's change")
+	git(t, clone, "push", "-q", "origin", "main")
+	if code, out, _ := runLand(t, clone, origin, branch, replaced); code == 0 {
+		t.Fatalf("land did not stop on the conflict, so this proves nothing:\n%s", out)
+	}
+	writeFile(t, clone, "change.txt", "both versions\n")
+	git(t, clone, "add", ".")
+	git(t, clone, "-c", "core.editor=true", "rebase", "--continue")
+
+	// Another push to the branch, from another clone.
+	other := filepath.Join(filepath.Dir(clone), "other")
+	git(t, filepath.Dir(clone), "clone", "-q", "-b", branch, origin, other)
+	commit(t, other, "theirs")
+	git(t, other, "push", "-q", "origin", branch)
+	theirs := revParse(t, other, "HEAD")
+
+	code, out, calls := runLand(t, clone, origin, branch, replaced)
+	if code == 0 {
+		t.Fatalf("land pushed over a head that moved after it stopped:\n%s", out)
+	}
+	if strings.Contains(calls, "pr merge") {
+		t.Errorf("land asked to merge:\n%s", calls)
+	}
+	if got := revParse(t, origin, "refs/heads/"+branch); got != theirs {
+		t.Errorf("origin's branch moved from their %s to %s", theirs, got)
+	}
+}
