@@ -1024,6 +1024,7 @@ jr issue activity --since -1d --kind transition --format json
 | `--changed-field` | `string` | — | only events about this field, by the name the changelog records or by its id; repeat for several; a comment and a worklog move no field and so never match (repeatable) |
 | `--not-changed-field` | `string` | — | drop events about this field, e.g. Rank on a groomed backlog; a comment and a worklog move no field and so are never dropped; wins over --changed-field (repeatable) |
 | `--raw-body` | `bool` | — | emit a Cloud body as the Atlassian Document Format document Jira sent it as, rather than converting it to markdown |
+| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (colour, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
 | `--no-body` | `bool` | — | drop comment and worklog text from the feed, keeping the events themselves; the body is the only unbounded column and is pure cost when the question is what was touched and when |
 | `--body-chars` | `int` | — | cut each comment and worklog body to its first N characters, marking a cut body with its whole length; between the whole text and --no-body |
 | `--all-projects` | `bool` | — | search every project the credential can see, ignoring the context's; --since still bounds the sweep in time |
@@ -1033,7 +1034,7 @@ jr issue activity --since -1d --kind transition --format json
 
 | Emits | Schema | When |
 | --- | --- | --- |
-| `issue.activity` | v3 | always |
+| `issue.activity` | v4 | always |
 | `jql.explain` | v3 | --explain is given |
 
 Default TSV columns: `at`, `issue`, `kind`, `author`, `field`, `time-spent`, `from`, `to`, `body`
@@ -1673,6 +1674,7 @@ Examples:
 jr issue comment list ENG-101
 jr issue comment list ENG-101 --format json --limit all
 jr issue comment list ENG-101 --raw-body
+jr issue comment list ENG-101 --lossy-body
 ```
 
 | Argument | Required | Description |
@@ -1683,12 +1685,13 @@ jr issue comment list ENG-101 --raw-body
 | --- | --- | --- | --- |
 | `--page-size` | `int` | — | results per HTTP request, 1 to 100; transport tuning only |
 | `--raw-body` | `bool` | — | emit a Cloud body as the Atlassian Document Format document Jira sent it as, rather than converting it to markdown |
+| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (colour, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
 | `--limit` | `string` | `50` | maximum results, or "all" to exhaust the result set |
 | `--tz` | `string` | — | timezone timestamps are written in: utc\|account\|local\|<IANA name>. Values keep their offset, so each is still RFC 3339. Default utc, or JIRA_TZ, or the context's |
 
 | Emits | Schema | When |
 | --- | --- | --- |
-| `issue.comment.list` | v2 | always |
+| `issue.comment.list` | v3 | always |
 
 Default TSV columns: `id`, `author`, `created`, `body`
 
@@ -1703,6 +1706,12 @@ cannot represent comes back as the document Jira sent, with format="adf" and a
 BODY_KEPT_AS_ADF warning naming it. A TSV column has no room to say a body is
 a document, so the default TSV refuses such a body by name. --raw-body emits
 every body as the document. The format attribute says which you have.
+
+--lossy-body converts a body whose only obstacle is a mark markdown cannot
+hold (colour, underline, sub- and superscript, an inline comment's highlight)
+by dropping those marks, in every format, TSV included. A body it dropped
+something from says lossy="true" and gets a BODY_MARKS_DROPPED warning naming
+the marks; one it still cannot convert is treated as it is without the flag.
 
 A restricted comment carries the role or group it is limited to. That is worth
 reading before quoting one: a comment that looks public in a list may not be.
@@ -1976,6 +1985,7 @@ jr issue get ENG-101
 jr issue get ENG-101 --format json
 jr issue get ENG-101 --field customfield_10042
 jr issue get ENG-101 --raw-body
+jr issue get ENG-101 --lossy-body
 jr issue get ENG-101 --raw-field description
 jr issue get ENG-101 --url
 ```
@@ -1989,6 +1999,7 @@ jr issue get ENG-101 --url
 | `--field` | `string` | — | extra field to include, by id or name, e.g. customfield_10042 or 'Story Points'; added to the default set and to the context's, repeat for several; a subresource such as comment or worklog is refused, naming the command that reads it (repeatable) |
 | `--no-context-fields` | `bool` | — | ignore the field set stored in the context, and ask only for the fields named by --field |
 | `--raw-body` | `bool` | — | emit a Cloud body as the Atlassian Document Format document Jira sent it as, rather than converting it to markdown |
+| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (colour, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
 | `--raw-field` | `string` | — | write one field's stored bytes to stdout with no document around them; by id or name, and only a field whose value is text |
 | `--url` | `bool` | — | include the browse URL, built from the site's own base URL; a bare URL, which most terminals make clickable |
 | `--age` | `bool` | — | include an age column: how long since the issue was last updated, coarsely, e.g. 3 hours or 14 days |
@@ -1998,7 +2009,7 @@ jr issue get ENG-101 --url
 
 | Emits | Schema | When |
 | --- | --- | --- |
-| `issue.get` | v12 | --raw-field is not given |
+| `issue.get` | v13 | --raw-field is not given |
 
 Exit codes: `0` OK, `1` ERROR, `2` USAGE, `3` PARTIAL, `4` AUTH, `5` NOT_FOUND, `6` PERMISSION, `8` RATE_LIMIT, `9` REMOTE
 
@@ -2012,6 +2023,13 @@ represent, such as coloured text, comes back as the document Jira sent, with
 format="adf" and a BODY_KEPT_AS_ADF warning naming the construct; it is never
 approximated. --raw-body emits every body as the document. The format
 attribute says which you have.
+
+--lossy-body is the approximation, asked for by name: a body whose only
+obstacle is a mark markdown cannot hold, such as an issue template's coloured
+headings, converts with those marks dropped. It says lossy="true" on the body
+and BODY_MARKS_DROPPED on stderr, naming the marks, so a caller about to write
+the body back knows it is not a copy. A body that still cannot be markdown
+comes back as the document, as it does without the flag.
 
 --raw-field &lt;field> writes one field's stored bytes to stdout with no document
 around them, for a byte-exact read-modify-write. The output contract's
@@ -2293,6 +2311,7 @@ jr issue list --changed-by currentUser --changed-after -1w
 | `--url` | `bool` | — | include the browse URL, built from the site's own base URL; a bare URL, which most terminals make clickable |
 | `--age` | `bool` | — | include an age column: how long since the issue was last updated, coarsely, e.g. 3 hours or 14 days |
 | `--precondition` | `bool` | — | include a precondition token per row, to pass to --if-unchanged on a later write; the same value jr issue get always reports |
+| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (colour, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
 | `--with-comments` | `bool` | — | include each issue's comment thread, in the request the page already costs; what arrives differs by deployment, so read the count and start-at a row reports rather than assuming you have the whole conversation |
 | `--all-projects` | `bool` | — | search every project the credential can see, ignoring the context's; required to exhaust an unfiltered query |
 | `--page-size` | `int` | — | results per HTTP request, 1 to 100; transport tuning only |
@@ -2302,7 +2321,7 @@ jr issue list --changed-by currentUser --changed-after -1w
 
 | Emits | Schema | When |
 | --- | --- | --- |
-| `issue.list` | v10 | always |
+| `issue.list` | v11 | always |
 | `jql.explain` | v3 | --explain is given |
 | `request.cost` | v1 | --explain-cost is given |
 
@@ -2754,12 +2773,13 @@ jr issue worklog list ENG-101 --format json --limit all
 | --- | --- | --- | --- |
 | `--page-size` | `int` | — | results per HTTP request, 1 to 100; transport tuning only |
 | `--raw-body` | `bool` | — | emit a Cloud body as the Atlassian Document Format document Jira sent it as, rather than converting it to markdown |
+| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (colour, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
 | `--limit` | `string` | `50` | maximum results, or "all" to exhaust the result set |
 | `--tz` | `string` | — | timezone timestamps are written in: utc\|account\|local\|<IANA name>. Values keep their offset, so each is still RFC 3339. Default utc, or JIRA_TZ, or the context's |
 
 | Emits | Schema | When |
 | --- | --- | --- |
-| `issue.worklog.list` | v2 | always |
+| `issue.worklog.list` | v3 | always |
 
 Default TSV columns: `id`, `author`, `started`, `seconds`, `time-spent`
 
@@ -2780,6 +2800,9 @@ Center is carried through, and a Cloud document is converted to markdown where
 markdown can hold it. One it cannot comes back as the document, format="adf",
 with a BODY_KEPT_AS_ADF warning, under --format xml, json or yaml, and is
 refused by name under the default TSV. --raw-body emits the document itself.
+--lossy-body converts a note whose only obstacle is a mark markdown cannot
+hold by dropping those marks, in every format, and says lossy="true" and
+BODY_MARKS_DROPPED where it did.
 
 Reading takes no write tag, so this is in every build.
 

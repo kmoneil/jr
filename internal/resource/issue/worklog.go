@@ -18,8 +18,10 @@ import (
 
 // Kinds the worklog commands emit.
 const (
-	KindWorklogList    = "issue.worklog.list"
-	VersionWorklogList = 2
+	KindWorklogList = "issue.worklog.list"
+	// v3 adds `lossy` to a worklog's comment, written when --lossy-body
+	// dropped a mark from it (issue 315).
+	VersionWorklogList = 3
 )
 
 func init() {
@@ -28,8 +30,13 @@ func init() {
 	render.RegisterSchema(KindWorklogList, WorklogSchema())
 }
 
-// WorklogSchema is the shape of one recorded piece of work.
-func WorklogSchema() *render.Schema {
+// WorklogSchema is the shape of one recorded piece of work as a read reports
+// it.
+func WorklogSchema() *render.Schema { return worklogSchema(readBodySchema("comment")) }
+
+// worklogSchema is a worklog around the given note. A write's echo passes
+// bodySchema, as commentSchema's does.
+func worklogSchema(note *render.Schema) *render.Schema {
 	return &render.Schema{
 		Element: "worklog",
 		Attrs:   []render.Field{{Name: "id", Type: render.TypeString}},
@@ -47,7 +54,7 @@ func WorklogSchema() *render.Schema {
 			// When the work happened, which is not when it was logged.
 			{Schema: render.Leaf("started", render.TypeTimestamp)},
 			{Schema: render.Leaf("created", render.TypeTimestamp)},
-			{Schema: bodySchema("comment"), Optional: true},
+			{Schema: note, Optional: true},
 		},
 	}
 }
@@ -67,9 +74,10 @@ type Worklog struct {
 	Created    string
 	Comment    string
 	BodyFormat string
-	// kept is why Comment is the document rather than markdown, nil when it
-	// is not, and said on stderr when the worklog is written.
-	kept *errs.Error
+	// note is why Comment is the document rather than markdown, or what
+	// --lossy-body dropped from it, said on stderr when the worklog is
+	// written.
+	note bodyNote
 }
 
 type rawWorklog struct {
@@ -92,7 +100,7 @@ func (r rawWorklog) convert(mode BodyMode) (Worklog, error) {
 		return Worklog{}, err
 	}
 
-	comment, format, kept, err := decodeDescription(r.Comment, mode)
+	comment, format, note, err := decodeDescription(r.Comment, mode)
 	if err != nil {
 		return Worklog{}, err
 	}
@@ -101,7 +109,7 @@ func (r rawWorklog) convert(mode BodyMode) (Worklog, error) {
 		TimeSpent: r.TimeSpent, Seconds: r.TimeSpentSeconds,
 		Started: started, Created: created,
 		Comment: comment, BodyFormat: format,
-		kept: kept,
+		note: note,
 	}, nil
 }
 
@@ -121,6 +129,7 @@ func (w Worklog) Node() *render.Node {
 	if w.Comment != "" {
 		n.Child(render.El("comment").
 			Attr("format", w.BodyFormat).
+			AttrIf(lossyAttr, w.note.lossy()).
 			SetCDATA(w.Comment))
 	}
 	return n
@@ -157,6 +166,9 @@ Center is carried through, and a Cloud document is converted to markdown where
 markdown can hold it. One it cannot comes back as the document, format="adf",
 with a BODY_KEPT_AS_ADF warning, under --format xml, json or yaml, and is
 refused by name under the default TSV. --raw-body emits the document itself.
+--lossy-body converts a note whose only obstacle is a mark markdown cannot
+hold by dropping those marks, in every format, and says lossy="true" and
+BODY_MARKS_DROPPED where it did.
 
 Reading takes no write tag, so this is in every build.`),
 		Example: strings.Join([]string{
@@ -169,7 +181,7 @@ Reading takes no write tag, so this is in every build.`),
 		Flags: []registry.Flag{{
 			Name: "page-size", Type: registry.TypeInt,
 			Usage: "results per HTTP request, 1 to 100; transport tuning only",
-		}, rawBodyFlag()},
+		}, rawBodyFlag(), lossyBodyFlag()},
 		Paginated:      true,
 		NeedsJira:      true,
 		CollectionName: "worklogs",
@@ -183,6 +195,9 @@ Reading takes no write tag, so this is in every build.`),
 		},
 		Validate: func(_ context.Context, inv *registry.Invocation) error {
 			if err := requireIssueKey(inv); err != nil {
+				return err
+			}
+			if err := validateLossyBody(inv); err != nil {
 				return err
 			}
 			return requirePageSize(inv)
@@ -269,7 +284,7 @@ func runWorklogList(
 			return page.Worklogs, page.Total, nil
 		},
 		func(w Worklog) *render.Node {
-			sayKept(say, worklogOwner(inv.Args[0], w.ID), w.kept)
+			sayBody(say, worklogOwner(inv.Args[0], w.ID), w.note)
 			return w.Node()
 		})
 }

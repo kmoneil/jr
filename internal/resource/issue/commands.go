@@ -120,7 +120,7 @@ func Schema() *render.Schema {
 				Attrs: []render.Field{{
 					Name: "format", Type: render.TypeString,
 					Enum: []string{BodyWiki, BodyADF, BodyMarkdown},
-				}},
+				}, lossyField()},
 				Text: &render.Field{Type: render.TypeString},
 			}, Optional: true},
 			{Schema: render.ListSchema("labels", "label",
@@ -412,6 +412,7 @@ to status and everything else has to be asked for.`),
 			urlFlag(),
 			ageFlag(),
 			preconditionFlag(),
+			lossyBodyFlag(),
 			{
 				Name: withCommentsFlag, Type: registry.TypeBool,
 				Usage: "include each issue's comment thread, in the request " +
@@ -518,7 +519,7 @@ func runList(
 			return err
 		}
 		for _, i := range page {
-			sayKeptIssue(say, i)
+			sayIssueBodies(say, i)
 		}
 		if err := out.Write(issueNodes(page)...); err != nil {
 			return err
@@ -1742,6 +1743,13 @@ format="adf" and a BODY_KEPT_AS_ADF warning naming the construct; it is never
 approximated. --raw-body emits every body as the document. The format
 attribute says which you have.
 
+--lossy-body is the approximation, asked for by name: a body whose only
+obstacle is a mark markdown cannot hold, such as an issue template's coloured
+headings, converts with those marks dropped. It says lossy="true" on the body
+and BODY_MARKS_DROPPED on stderr, naming the marks, so a caller about to write
+the body back knows it is not a copy. A body that still cannot be markdown
+comes back as the document, as it does without the flag.
+
 --raw-field <field> writes one field's stored bytes to stdout with no document
 around them, for a byte-exact read-modify-write. The output contract's
 raw-bytes rule governs it: an explicit --format beside it is refused, and a
@@ -1754,6 +1762,7 @@ parses both identically. It simply has more of it filled in.`),
 			buildinfo.App + " issue get ENG-101 --format json",
 			buildinfo.App + " issue get ENG-101 --field customfield_10042",
 			buildinfo.App + " issue get ENG-101 --raw-body",
+			buildinfo.App + " issue get ENG-101 --lossy-body",
 			buildinfo.App + " issue get ENG-101 --raw-field description",
 			buildinfo.App + " issue get ENG-101 --url",
 		}, "\n"),
@@ -1762,7 +1771,8 @@ parses both identically. It simply has more of it filled in.`),
 		}},
 		Flags: []registry.Flag{
 			fieldFlag(),
-			contextFieldsFlag(), rawBodyFlag(), rawFieldFlag(), urlFlag(), ageFlag(),
+			contextFieldsFlag(), rawBodyFlag(), lossyBodyFlag(), rawFieldFlag(),
+			urlFlag(), ageFlag(),
 			{
 				Name: withCommentsFlag, Type: registry.TypeBool,
 				Usage: "include the comment thread, oldest first; costs a second " +
@@ -1810,6 +1820,9 @@ func validateGet(ctx context.Context, inv *registry.Invocation) error {
 	// the document will carry, are replaced by its own.
 	if rawFieldOwnsStdout(inv) {
 		return validateRawField(ctx, inv)
+	}
+	if err := validateLossyBody(inv); err != nil {
+		return err
 	}
 	if err := validateBrowseURL(ctx, inv); err != nil {
 		return err
@@ -1870,7 +1883,7 @@ func runGet(ctx context.Context, inv *registry.Invocation) (*render.Doc, error) 
 		return nil, err
 	}
 
-	sayKeptIssue(client.Warn, issue)
+	sayIssueBodies(client.Warn, issue)
 	doc := GetDoc(issue)
 	if inv.Flags.Bool(withCommentsFlag) {
 		// A second request, always, and only when asked for. Comments are a
@@ -1915,7 +1928,7 @@ func attachComments(ctx context.Context, c *Client, doc *render.Doc, key string)
 
 	items := make([]*render.Node, 0, len(page.Comments))
 	for _, comment := range page.Comments {
-		sayKept(c.Warn, commentOwner(key, comment.ID), comment.kept)
+		sayBody(c.Warn, commentOwner(key, comment.ID), comment.note)
 		items = append(items, comment.Node())
 	}
 	container := render.ListEl("comments", "comment", items...)

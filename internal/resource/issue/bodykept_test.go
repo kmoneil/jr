@@ -136,6 +136,17 @@ func runKept(
 	set func(registry.Flags), prepare func(*registry.Invocation),
 ) keptStream {
 	t.Helper()
+	return runKeptCatalogue(t, catalogueJSON, command, fixture, args, f, set, prepare)
+}
+
+// runKeptCatalogue is runKept with the field catalogue Validate resolves
+// --field against, for a recording whose request names a field the shared
+// stub does not list.
+func runKeptCatalogue(
+	t *testing.T, catalogue, command, fixture string, args []string, f render.Format,
+	set func(registry.Flags), prepare func(*registry.Invocation),
+) keptStream {
+	t.Helper()
 	cmd, ok := registry.Lookup(command)
 	if !ok {
 		t.Fatalf("%s is not registered", command)
@@ -148,7 +159,7 @@ func runKept(
 	var stderr strings.Builder
 	inv := &registry.Invocation{
 		Jira: &stubSession{
-			doer: &stubDoer{body: catalogueJSON}, conn: conn, kind: site.Cloud,
+			doer: &stubDoer{body: catalogue}, conn: conn, kind: site.Cloud,
 			unscoped: true,
 		},
 		Args: args, Flags: flags, Limit: registry.Limit{All: true},
@@ -167,10 +178,16 @@ func runKept(
 		prepare(inv)
 	}
 
+	// The columns this invocation gets, as the CLI computes them, so a flag
+	// that adds one (`issue list --field description`) puts it in the TSV.
+	columns := cmd.Columns
+	if cmd.ColumnsFor != nil {
+		columns = cmd.ColumnsFor(inv)
+	}
 	var stdout strings.Builder
 	stream, err := render.NewStream(&stdout, f, render.StreamSpec{
 		Kind: cmd.Kind(), Version: cmd.KindVersion(),
-		Name: cmd.CollectionName, Columns: cmd.Columns,
+		Name: cmd.CollectionName, Columns: columns,
 	})
 	if err != nil {
 		t.Fatalf("stream: %v", err)

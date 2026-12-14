@@ -26,7 +26,7 @@ var bodyLengthColumn = render.Column{Header: "body-length", Path: "body@length"}
 // kind carrying a body shares: comment list, issue get, and worklog list would
 // each move a version for a flag none of them has.
 func eventBodySchema() *render.Schema {
-	s := bodySchema("body")
+	s := readBodySchema("body")
 	s.Attrs = append(s.Attrs,
 		render.Field{Name: "truncated", Type: render.TypeBool, Optional: true},
 		render.Field{Name: "length", Type: render.TypeInt, Optional: true},
@@ -36,7 +36,7 @@ func eventBodySchema() *render.Schema {
 
 // bodyNode renders an event's body, marked when it was cut.
 func (e Event) bodyNode() *render.Node {
-	n := render.El("body").Attr("format", e.BodyFormat)
+	n := render.El("body").Attr("format", e.BodyFormat).AttrIf(lossyAttr, e.note.lossy())
 	if e.BodyLength > 0 {
 		n.Attr("truncated", "true").Attr("length", strconv.Itoa(e.BodyLength))
 	}
@@ -80,12 +80,12 @@ func (e Event) boundBody(n int) Event {
 func activityBodyMode(inv *registry.Invocation, out *render.Stream) BodyMode {
 	mode := collectionBodyMode(inv, out)
 	switch {
-	case mode == ModeRaw:
+	case mode.base() == ModeRaw:
 		return mode
 	case inv.Flags.WasSet(bodyCharsFlag):
-		return ModeBounded
+		return mode.as(ModeBounded)
 	case inv.Flags.Bool(noBodyFlag):
-		return ModeFallback
+		return mode.as(ModeFallback)
 	}
 	return mode
 }

@@ -45,14 +45,16 @@ func rawFieldOwnsStdout(inv *registry.Invocation) bool {
 // exactly as --field resolves one, so a typo gets the same near misses.
 func validateRawField(ctx context.Context, inv *registry.Invocation) error {
 	if len(inv.Flags.StringSlice("field")) > 0 || inv.Flags.Bool(noContextFieldsFlag) ||
-		inv.Flags.Bool("raw-body") || inv.Flags.Bool(urlFlagName) ||
+		inv.Flags.Bool("raw-body") || inv.Flags.Bool(lossyBodyFlagName) ||
+		inv.Flags.Bool(urlFlagName) ||
 		inv.Flags.Bool(ageFlagName) || inv.Flags.Bool(withCommentsFlag) ||
 		inv.Flags.Bool(withRemoteLinksFlag) {
 		return errs.Usage("RAW_FIELD_ALONE",
 			"--raw-field writes one value with no document, so a flag that "+
 				"shapes the document has nothing to act on").
 			WithDetail("refused beside --raw-field: --field, --no-context-fields, " +
-				"--raw-body, --url, --age, --with-comments, --with-remote-links").
+				"--raw-body, --lossy-body, --url, --age, --with-comments, " +
+				"--with-remote-links").
 			WithRemedy("drop the other flags, or drop --raw-field and read the document")
 	}
 	if inv.FormatFromFlag {

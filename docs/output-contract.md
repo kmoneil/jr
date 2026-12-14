@@ -253,7 +253,7 @@ choosing a better default.
 `issue remotelink list` (kind `issue.remotelink.list` v1) returns an issue's
 links to things outside Jira: the web links a person pastes in, and the links
 an integration writes. `issue get --with-remote-links` folds the same set into
-the record: `issue.get` v12 carries an optional `<remotelinks>` container.
+the record: `issue.get` v13 carries an optional `<remotelinks>` container.
 Unlike the comment thread, the container has no `complete` attribute. The
 endpoint serves the whole set in one response on both deployments, with no
 paging, so partial is not a state it can be in; `--limit` still bounds the
@@ -406,7 +406,7 @@ Every successful XML response:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<result kind="issue.list" v="10" site="https://acme.atlassian.net">
+<result kind="issue.list" v="11" site="https://acme.atlassian.net">
   <issues count="3" complete="true">
     <issue key="ENG-101">
       <summary>Retry logic drops the last error</summary>
@@ -479,7 +479,7 @@ the XML tree:
 ```json
 {
   "kind": "issue.list",
-  "v": 10,
+  "v": 11,
   "site": "https://acme.atlassian.net",
   "count": 3,
   "complete": true,
@@ -804,6 +804,7 @@ about the answer cannot be read off the answer itself.
 | `DATE_ROUNDED`     | `issue list`, from a date flag given an RFC 3339 instant | JQL bounds a date to a minute of the account's clock, so the instant was moved outward to one: down for an `-after` flag, up for a `-before`. It names the instant typed, the literal sent, the zone, the instant that literal is, and how far it moved. The query still runs and still exits 0. |
 | `AMBIGUOUS_WIKI_MARKUP` | any write carrying a body, on Data Center only | A construct in the body has more than one reading, so how it renders cannot be predicted here. The write still happens and the exit stays 0: nothing is known to be wrong. Never emitted on Cloud, where a body becomes an ADF document and a brace is a brace. |
 | `BODY_KEPT_AS_ADF` | any read or write echo carrying a Cloud body, without `--raw-body` | One body holds something markdown cannot represent, so it is reported as the document Jira sent, with `format="adf"`, rather than refusing the record. One warning per body written, naming it (`the description of ENG-1`, `comment 10023 on ENG-1`, `the note on worklog 10050 of ENG-1`), the construct, and where in the document it sits. A body the command decoded and did not write is not warned about. Still exits 0. See [ADF converted to markdown](#adf-converted-to-markdown). |
+| `BODY_MARKS_DROPPED` | a read carrying a Cloud body, with `--lossy-body` | The body is markdown with marks markdown cannot hold dropped, and says `lossy="true"`. One warning per body written, naming it as `BODY_KEPT_AS_ADF` does, the marks by their ADF type with how many of each (`textColor x3, underline x1`), and where the first sat. The only place a TSV collection says it, since a column has no attribute. Still exits 0. See [A lossy body, asked for by name](#a-lossy-body-asked-for-by-name). |
 | `CONTEXT_NOT_CREATED` | `auth login` | The credential was stored and no context was made for the site, because the name it would have had belongs to another site's context. It names that context and its site, and the two ways out: `--context-name` on a login, or `context create`. Still exits 0, and the result carries no `context` attribute. |
 | `REQUESTS_SPENT` | any command run with `--max-requests` that reached Jira | How many requests the run spent of the budget, retries included, as `N of M requests spent, retries included`, so a figure from `--explain-cost` can be checked against what happened. Written after the result, at exit 0 or 3, and never by a run without `--max-requests`. See [`--explain-cost`](#--explain-cost-answers-with-what-the-run-would-spend). |
 
@@ -881,7 +882,7 @@ command inherits without anybody having typed it.
 *did*:
 
 ```xml
-<result kind="issue.list" v="10" site="https://jira.example/jira" project="ENG">
+<result kind="issue.list" v="11" site="https://jira.example/jira" project="ENG">
 ```
 
 **It reports the scope the command read, not the scope the context holds**, and
@@ -898,7 +899,7 @@ told exactly which issue.
 **Several projects are `projects`, and `project` is absent.**
 
 ```xml
-<result kind="issue.list" v="10" site="https://jira.example/jira" projects="OPS NET DO">
+<result kind="issue.list" v="11" site="https://jira.example/jira" projects="OPS NET DO">
 ```
 
 `project` holds one key and always has. A list in it would be read as one key
@@ -1050,6 +1051,9 @@ client.Do(req)  // returns err == nil on 5xx
 `format` is one of `markdown` (ADF converted), `adf` (the document as Jira sent
 it: every Cloud body with `--raw-body`, and without it a body markdown cannot
 hold), or `wiki` (Server/DC). Read it before treating the text as markdown.
+A `markdown` body that also says `lossy="true"` had marks dropped to get
+there, which only `--lossy-body` does; see
+[A lossy body, asked for by name](#a-lossy-body-asked-for-by-name).
 
 Nothing is added around the section. The value a consumer parses out of the
 element is the value the tool holds, byte for byte, and **there is nothing to
@@ -1096,7 +1100,9 @@ of `issue.activity`; the other kinds carrying a body did not move.
 For the same reason a Cloud body markdown cannot hold is refused under
 `--body-chars` in every format, with `ADF_UNREPRESENTABLE`, rather than
 reported as the document the way it is without the flag: the bound cannot be
-honoured on it. The remedy says to drop the bound.
+honoured on it. The remedy says to drop the bound. Beside `--lossy-body` a body
+whose only obstacle was a mark is markdown, so it is cut like any other and
+carries `lossy="true"` beside `truncated`.
 
 ### Carriage returns in XML
 
@@ -1150,6 +1156,53 @@ as one:
 `--raw-body` emits every body as the document exactly as Jira sent it, with
 `format="adf"`, and changes nothing else in the output. It is for anything that
 needs the original bytes.
+
+#### A lossy body, asked for by name
+
+`--lossy-body` is the one approximation this tool makes, and it makes it only
+when the invocation says so. A body whose only obstacle to markdown is a mark
+markdown has no spelling for converts with those marks dropped:
+
+| Mark (ADF type)            | What is lost                                       |
+| -------------------------- | -------------------------------------------------- |
+| `textColor`                | the colour of the text                             |
+| `backgroundColor`          | the highlight behind it                            |
+| `underline`                | the underline                                      |
+| `subsup`                   | that it was raised or lowered                      |
+| `annotation`               | that an inline comment anchors there               |
+| `border`                   | the border around it                               |
+| `alignment`, `indentation` | the same, on text, where Jira's editor never puts them |
+
+The characters the marks sat on are all kept. An issue template that colours
+its headings makes every story it produces a body markdown cannot hold, so
+without the flag each comes back as the document; issue 315's was 68 KB of
+document three coloured headings away from 15 KB of markdown.
+
+A body something was dropped from says so on its element and on stderr:
+
+```xml
+<description format="markdown" lossy="true"><![CDATA[### User Story
+
+body]]></description>
+```
+
+`lossy` is absent from a body nothing was dropped from, so its absence means
+the markdown holds everything the document did, with the flag or without. It
+is what a caller about to write a body back checks: a lossy body written back
+loses the colour for good. `BODY_MARKS_DROPPED` on stderr names each such body,
+the marks and how many, and where the first sat, and is the only place a TSV
+collection says it.
+
+Only those marks are dropped. A mark this tool does not know may carry an
+address the way a link does, and a merged cell, a layout or a macro is content
+rather than how it looked, so each is treated exactly as it is without the
+flag: the document with `BODY_KEPT_AS_ADF`, or `ADF_UNREPRESENTABLE` in a TSV
+column or under `--body-chars`. The flag is declared by `issue get`,
+`issue list`, `issue comment list`, `issue worklog list` and
+`issue activity`. It is refused beside `--raw-body`, which asks for the other
+answer (`LOSSY_BODY_AND_RAW_BODY`, exit 2, before any request), and beside
+`--raw-field` (`RAW_FIELD_ALONE`). On Data Center it changes nothing: a wiki
+body is never converted.
 
 A write's report of what it just did, `issue comment add` or `issue worklog
 add`, reports a body it cannot convert as the document in every format,
@@ -1292,7 +1345,7 @@ container's `count` is derived from its children and cannot disagree with them.
 
 ### The reporter is reported
 
-`issue.list` v10 and `issue.get` v12 carry a `reporter` element, on the same terms
+`issue.list` v11 and `issue.get` v13 carry a `reporter` element, on the same terms
 as `assignee`: always present, and empty when the server discloses nobody.
 
 It was asked for on every request from the first version of this tool — it is in
@@ -1302,7 +1355,7 @@ the default field set — parsed, and then rendered in no format at all, so
 
 ### Creating an issue is an event
 
-`issue.activity` v3 adds a fifth event `kind`, `created`, beside `comment`,
+Since version 3, `issue.activity` has a fifth event `kind`, `created`, beside `comment`,
 `transition`, `field` and `worklog`. It is written when the issue's `created`
 falls inside the window, with `at` that timestamp and `author` the issue's
 **creator**, and it carries nothing else: no `field`, no `from` or `to`, no
@@ -2167,7 +2220,7 @@ accepted the token and never compared it, so a preview said "would send" for a
 write the real run refused, and a plan was built over a change the caller never
 saw, with fresh baselines from its own search.
 
-`issue.get` v12 carries a `precondition` attribute, which is what the flag takes.
+`issue.get` v13 carries a `precondition` attribute, which is what the flag takes.
 It is opaque: what it holds is the millisecond timestamp Jira served, and the
 `updated` element is RFC 3339 to the second, so conditioning on the published
 value would leave a whole second in which another edit is invisible. It also
@@ -2191,7 +2244,7 @@ alternative was what shipped in 0.11.0 and 0.12.0, where a listing's baseline
 was compared at a precision it never had and refused **every** write on Data
 Center.
 
-`issue.list` v10 carries the same attribute per row, but only with
+`issue.list` v11 carries the same attribute per row, but only with
 `--precondition`, and it is absent otherwise. The flag exists because the
 arithmetic without it is bad: "list the blocked issues, edit the three that
 matter" otherwise costs one request for the listing and one `issue get` per row
@@ -3040,7 +3093,7 @@ the first. A value that does not parse is refused as
 **An open shape can still be structured, and then it says that too.** Most
 requested fields are a scalar and render as text. A Data Center sprint field is
 not: Jira sends it as an array of Greenhopper's Java `toString`, so
-`issue.get` v12 and `issue.list` v10 render it as a list of sprints instead.
+`issue.get` v13 and `issue.list` v11 render it as a list of sprints instead.
 
 ```xml
 <customfield_10109 count="2">

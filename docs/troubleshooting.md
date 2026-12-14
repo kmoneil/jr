@@ -972,6 +972,14 @@ $ jr issue comment list ENG-1 --format json
 The second is `issue activity --body-chars`, because a document cut short is
 not a document. Drop the bound for that run.
 
+If what it names is a mark (coloured text, an underline, superscript), and
+losing it is acceptable, `--lossy-body` converts the body with the mark dropped,
+in a TSV column and under `--body-chars` too. See `BODY_MARKS_DROPPED` below.
+
+```console
+$ jr issue comment list ENG-1 --lossy-body
+```
+
 `issue get` and every other single-record read do not refuse: see
 `BODY_KEPT_AS_ADF` below.
 
@@ -995,6 +1003,34 @@ Nothing in the record is approximated, and nothing else in it changes. A script
 that renders bodies should branch on the `format` attribute, not on whether this
 warning appeared. `--raw-body` reports every body as the document and warns
 about none.
+
+When the construct is a mark and you would rather read markdown without it,
+which is the usual case for an issue template's coloured headings, pass
+`--lossy-body`.
+
+### `BODY_MARKS_DROPPED`
+
+A warning, not an error, and only ever under `--lossy-body`. The body is
+markdown with marks markdown cannot hold dropped, and its element says
+`lossy="true"`. The warning names the body, the marks by their ADF type with
+how many of each, and where the first sat:
+
+```console
+$ jr issue get ENG-1 --lossy-body
+# → BODY_MARKS_DROPPED: the description of ENG-1 is markdown without the marks
+#   markdown cannot hold, lossy="true": dropped textColor x3, the first at
+#   doc > heading > text
+```
+
+The text is all there; what is gone is how it looked. Do not write a lossy body
+back to Jira unless losing the colour is what you mean: read the issue again
+without the flag, or with `--raw-body`, for a copy.
+
+### `LOSSY_BODY_AND_RAW_BODY`
+
+`--raw-body` asks for every body as the document Jira sent and `--lossy-body`
+for markdown that is not, so the two together cannot both be honoured. Exit 2,
+before any request. Pass the one you mean.
 
 ### `UNKNOWN_FIELD` / `AMBIGUOUS_FIELD`
 
