@@ -1,10 +1,23 @@
 package issue
 
 import (
+	"encoding/json"
 	"strings"
 
 	"github.com/kmoneil/jr/internal/render"
 )
+
+// sprintCustomType is the catalogue's type key for Jira Software's sprint
+// field, `schema.custom` in GET /field.
+//
+// It is Cloud's anchor, the counterpart of sprintDumpPrefix. A Cloud sprint
+// value is an array of objects, and "an object with id, name and state"
+// describes a sprint and any number of other custom fields, so the value alone
+// cannot say it is one. Nor does it carry a `self` to anchor on: measured on
+// the sandbox on 2026-12-14, an element is {id, name, state, boardId, goal,
+// startDate, endDate, completeDate} with no URL. The catalogue names the
+// field's type as specifically as the Java class name names Data Center's.
+const sprintCustomType = "com.pyxis.greenhopper.jira:gh-sprint"
 
 // sprintDumpPrefix is what Data Center puts in an issue's sprint field: the
 // Greenhopper object's Java toString, one string per sprint.
@@ -17,8 +30,8 @@ import (
 //	incompleteIssuesDestinationId=<null>,name=ENG Sprint 1,rapidViewId=1,
 //	sequence=1,startDate=<null>,state=FUTURE,synced=false]
 //
-// Cloud sends an array of objects for the same field and never had this
-// problem: `scalarizeValue`'s map branch already reduces one to its `name`.
+// Cloud sends an array of objects for the same field, which cloudSprints reads
+// into the same sprints, anchored on sprintCustomType.
 //
 // The match is anchored on the fully qualified class name rather than on the
 // shape of the brackets, because the alternative is reinterpreting a text field
@@ -106,6 +119,40 @@ func parseSprintDump(s string) (sprintRef, bool) {
 // lives.
 func cutSprintPrefix(s string) (string, bool) {
 	return strings.CutPrefix(strings.TrimSpace(s), sprintDumpPrefix)
+}
+
+// cloudSprints reads a Cloud sprint field, an array of sprint objects, into the
+// same sprints a Data Center dump becomes, so --field Sprint has one shape
+// whichever deployment answers (t303). It reports false unless the catalogue
+// types the field as the sprint field and every element is a sprint: all or
+// nothing, for sprintRefs' reason.
+//
+// The state is read the way the dump's is: lower-cased, and dropped when it is
+// not one the schema declares, rather than failing the command.
+func cloudSprints(raw json.RawMessage, info FieldInfo) ([]sprintRef, bool) {
+	if !info.Sprint || len(raw) == 0 {
+		return nil, false
+	}
+	var values []struct {
+		ID    json.Number `json:"id"`
+		Name  string      `json:"name"`
+		State string      `json:"state"`
+	}
+	if err := json.Unmarshal(raw, &values); err != nil || len(values) == 0 {
+		return nil, false
+	}
+	out := make([]sprintRef, 0, len(values))
+	for _, v := range values {
+		if v.ID == "" && v.Name == "" {
+			return nil, false
+		}
+		ref := sprintRef{ID: v.ID.String(), Name: v.Name}
+		if lower := strings.ToLower(v.State); sprintStates[lower] {
+			ref.State = lower
+		}
+		out = append(out, ref)
+	}
+	return out, true
 }
 
 // sprintRefs reads a whole field value as sprints, reporting false unless every

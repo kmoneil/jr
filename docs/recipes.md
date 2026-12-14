@@ -938,9 +938,9 @@ is still the id, for the same reason.
 
 **Sprint is structured, not text.** Data Center sends that field as Greenhopper's
 Java `toString`, one per sprint an issue has been through, which on a long-lived
-issue is thousands of characters of object dump. `jr` renders it as sprints
-instead, so the live one is a value you can read rather than a substring you
-have to find:
+issue is thousands of characters of object dump, and Cloud as an array of sprint
+objects. `jr` renders both as the same sprints, so the live one is a value you
+can read rather than a substring you have to find:
 
 ```console
 $ jr issue get ENG-101 --field Sprint

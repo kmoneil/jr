@@ -3097,9 +3097,10 @@ the first. A value that does not parse is refused as
 `YYYY-MM-DD`. Every other type is the text Jira sent, reduced to one cell.
 
 **An open shape can still be structured, and then it says that too.** Most
-requested fields are a scalar and render as text. A Data Center sprint field is
-not: Jira sends it as an array of Greenhopper's Java `toString`, so
-`issue.get` v13 and `issue.list` v11 render it as a list of sprints instead.
+requested fields are a scalar and render as text. A sprint field is not: Data
+Center sends it as an array of Greenhopper's Java `toString`, and Cloud as an
+array of sprint objects, so `issue.get` v13 and `issue.list` v11 render it as a
+list of sprints instead, the same shape from both.
 
 ```xml
 <customfield_10109 count="2">
@@ -3110,8 +3111,18 @@ not: Jira sends it as an array of Greenhopper's Java `toString`, so
 
 `state` is `future`, `active`, or `closed`, lower-cased from Jira's own
 spelling so it matches `sprint list --state`. Both attributes are optional,
-because the dump omits what a sprint has not got. A TSV column over the field
-flattens to the names, joined with `,` like any other list.
+because the dump omits what a sprint has not got; a state outside the three is
+dropped rather than passed through. A TSV column over the field flattens to the
+names, joined with `,` like any other list.
+
+Each deployment's value is recognised by its own anchor, never by its shape. A
+Data Center value starts with the fully qualified class name
+`com.atlassian.greenhopper.service.sprint.Sprint@`. A Cloud value carries no
+such thing, and no `self` either: an object with `id`, `name` and `state`
+describes a sprint and any number of other custom fields. So a Cloud value is
+read as sprints only when the site's catalogue types the field
+`com.pyxis.greenhopper.jira:gh-sprint`, and a look-alike field is rendered as
+it arrives.
 
 The shape is published: `<extra>` carries it as a child element, which is what
 `jr contract` publishes. Before v10 this field reached the caller as the raw dump,
@@ -3123,13 +3134,17 @@ schema described it as a string.
 parseable dump beside one unparseable string is not a sprint field this tool
 understands. Either case renders as text exactly as it arrived: an unreadable
 value is still better than a value quietly reported as something it is not.
-**Cloud renders the same field as text, and the shapes differ.** Cloud sends an
-array of objects rather than an array of dumps, and `scalarize` has always
-reduced each one to its name, so a Cloud sprint field is
-`ENG Sprint 3, ENG Sprint 4` in the element's text with no `<sprint>` children
-and no `state`. Nothing there moved in v10. A consumer reading `state` to find
-the live sprint has to know which deployment answered, which is the one thing
-§5.3 exists to spare it; the split is recorded rather than defended.
+Cloud is all or nothing the same way: one element that is not a sprint leaves
+the field as text, each object reduced to its name.
+
+**Until 2026-12-14 the two deployments differed.** Cloud's field was rendered as
+`ENG Sprint 3, ENG Sprint 4` in the element's text, with no `<sprint>` children
+and no `state`, so a consumer reading `state` to find the live sprint had to
+know which deployment answered. The kinds did not move, because the sprint list
+was already a declared shape of the field; the change is breaking for a Cloud
+consumer that read the text, and a TSV `issue get` now writes a row per sprint
+on Cloud as it always did on Data Center. An `issue list` column is still the
+names.
 
 **An optional element is still declared.** `issue.list` and `issue.get` carry a
 `<url>` that appears only under `--url`. It is declared in the schema and so is

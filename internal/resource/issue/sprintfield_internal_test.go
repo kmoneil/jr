@@ -117,3 +117,47 @@ func TestSprintRefsIsAllOrNothing(t *testing.T) {
 		t.Errorf("a one-sprint array did not parse: %v %+v", ok, refs)
 	}
 }
+
+// TestCloudSprintsIsAnchoredOnTheCatalogue pins what cloudSprints will and will
+// not read as sprints. The value alone is not enough: an array of objects with
+// id, name and state describes a sprint and any number of other custom fields,
+// so only a field the catalogue types gh-sprint is read, and only when every
+// element is one.
+func TestCloudSprintsIsAnchoredOnTheCatalogue(t *testing.T) {
+	const two = `[{"id":1,"name":"AGL Sprint 1","state":"closed","boardId":3},` +
+		`{"id":3,"name":"AGL Sprint 3","state":"active","boardId":3}]`
+	sprint := FieldInfo{Name: "Sprint", Sprint: true}
+
+	if _, ok := cloudSprints([]byte(two), FieldInfo{Name: "Releases"}); ok {
+		t.Error("a field the catalogue does not type gh-sprint was read as sprints")
+	}
+
+	got, ok := cloudSprints([]byte(two), sprint)
+	want := []sprintRef{
+		{ID: "1", Name: "AGL Sprint 1", State: "closed"},
+		{ID: "3", Name: "AGL Sprint 3", State: "active"},
+	}
+	if !ok || len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("got %+v, %v; want %+v", got, ok, want)
+	}
+
+	// A state the schema does not declare is dropped, not passed through to
+	// fail the command as a schema violation, as the dump's is.
+	got, ok = cloudSprints([]byte(`[{"id":4,"name":"S4","state":"PAUSED"}]`), sprint)
+	if !ok || got[0].State != "" || got[0].ID != "4" {
+		t.Errorf("an unknown state: got %+v, %v", got, ok)
+	}
+
+	// All or nothing: one element that is not a sprint leaves the field as it
+	// arrived.
+	for _, raw := range []string{
+		`[{"id":1,"name":"S1","state":"active"},{"boardId":3}]`,
+		`["S1"]`,
+		`[]`,
+		`{"id":1}`,
+	} {
+		if refs, ok := cloudSprints([]byte(raw), sprint); ok {
+			t.Errorf("%s was read as sprints: %+v", raw, refs)
+		}
+	}
+}
