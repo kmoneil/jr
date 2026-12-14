@@ -124,14 +124,10 @@ func TestThePagingSweepCanFail(t *testing.T) {
 
 // openPaging names each command and deployment that answers differently when
 // the server pages, by the card that tracks it.
-var openPaging = map[string]string{
-	"issue.list datacenter":     "a-capped-page-ends-a-data-center-walk",
-	"issue.activity datacenter": "a-capped-page-ends-a-data-center-walk",
-	"issue.changes datacenter":  "a-capped-page-ends-a-data-center-walk",
-}
+var openPaging = map[string]string{}
 
 // maxOpenPaging is openPaging's ceiling. It only falls.
-const maxOpenPaging = 3
+const maxOpenPaging = 0
 
 // pagingNotSwept names every paginated command this harness cannot drive, with
 // where its paging is tested instead.
