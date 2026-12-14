@@ -31,9 +31,19 @@ import (
 // broke the tie.
 //
 // A window has no tie to break. One poll reports the changes created after the
-// previous bound and at or before this poll's own start:
+// previous bound and at or before the last second the site's clock had finished
+// when this poll began:
 //
-//	(previous bound, this walk's start]
+//	(previous bound, the last whole second before this walk's start]
+//
+// The upper end is a finished second, not the clock reading, because a second
+// is the precision every comparison here is made at: both bounds and every
+// changelog timestamp are truncated to it. A clock read at 14:30:00.300 has
+// seen nothing of 14:30:00.700, yet a window ending at 14:30:00 claims it, the
+// search that follows cannot see a change that does not exist yet, and the next
+// window opens after 14:30:00 and excludes it. That lost every change written in
+// a poll's own second after its search, at exit 0 with a cursor (issue 321).
+// Ending at 14:29:59 leaves the whole of 14:30:00 to the next poll.
 //
 // Both ends are instants this tool chose rather than rows it saw, the next poll
 // compares against the same instant with `>` where this one used `<=`, and a
@@ -67,8 +77,10 @@ type ChangeCursor struct {
 // NewChangeCursor mints the cursor a poll ends at.
 //
 // through is truncated to the second, downwards, because the changelog
-// timestamps it will be compared against are published to the second. Rounding
-// the other way would claim a fraction of a second nothing has looked at yet.
+// timestamps it will be compared against are published to the second. A window
+// hands it a second that has already finished, so the truncation changes
+// nothing there; it keeps a cursor built any other way from claiming part of
+// a second.
 func NewChangeCursor(kind site.Kind, through time.Time) ChangeCursor {
 	return ChangeCursor{
 		Deployment: kind,
@@ -187,28 +199,44 @@ func invalidCursor() *errs.Error {
 type ChangeWindow struct {
 	// After is the previous poll's bound, exclusive.
 	After time.Time
-	// Through is this poll's bound, inclusive. It is the server's clock at the
-	// moment the walk began, and never this process's clock: the timestamps it
-	// is compared against were written by the server, and a client running two
-	// minutes fast would otherwise report a window it had not looked at.
+	// Through is this poll's bound, inclusive. It is the last second the
+	// server's clock had finished when the walk began, and never this process's
+	// clock: the timestamps it is compared against were written by the server,
+	// and a client running two minutes fast would otherwise report a window it
+	// had not looked at.
 	Through time.Time
 }
 
-// NewChangeWindow bounds one poll, refusing a window that runs backwards.
+// NewChangeWindow bounds one poll from the previous bound and the site's clock,
+// refusing a window that runs backwards.
+//
+// The window ends at the last second the clock had finished, not at the clock:
+// the second it reads in is still being written, and the search cannot see the
+// rest of it. The file comment above has the arithmetic.
+//
+// A bound in the second the clock reads in is not ahead of the clock, so it
+// gets an empty window that ends where it began, and the second is reported
+// once it has finished. That is a cursor from a poll made before issue 321 was
+// fixed, or a --since naming the current second. Only a bound past the clock
+// is refused.
 //
 // A cursor ahead of the server's clock is not arithmetic to be clamped. It means
 // the cursor came from somewhere else, or the site's clock moved, and either way
 // the honest answer is that this tool cannot say what happened in between.
-func NewChangeWindow(after, through time.Time) (ChangeWindow, error) {
+func NewChangeWindow(after, now time.Time) (ChangeWindow, error) {
 	a := after.UTC().Truncate(time.Second)
-	t := through.UTC().Truncate(time.Second)
-	if t.Before(a) {
+	current := now.UTC().Truncate(time.Second)
+	if current.Before(a) {
 		return ChangeWindow{}, errs.Usage("SINCE_AFTER_NOW",
 			"--since names a time the site's clock has not reached").
 			WithDetail("cursor %s, site clock %s",
-				a.Format(time.RFC3339), t.Format(time.RFC3339)).
+				a.Format(time.RFC3339), current.Format(time.RFC3339)).
 			WithRemedy("check the cursor came from this site, or pass a date to " +
 				"start a new feed")
+	}
+	t := current.Add(-time.Second)
+	if t.Before(a) {
+		t = a
 	}
 	return ChangeWindow{After: a, Through: t}, nil
 }

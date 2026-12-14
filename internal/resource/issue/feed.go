@@ -122,9 +122,11 @@ changes on every poll or skips whatever landed inside the minute it rounded past
 There is no third query. A poller built the obvious way passes every test anybody
 writes and drops a transition once a week under load.
 
-Each answer reports the changes created after the previous poll's bound and at or
-before this poll's start, which is read from the site's own clock rather than
-this machine's. Two consecutive polls therefore cover every instant exactly once,
+Each answer reports the changes created after the previous poll's bound and at
+or before the last whole second before this poll's start, which is read from the
+site's own clock rather than this machine's. The second a poll starts in is left
+to the next one, because the search cannot see the part of it still to come. Two
+consecutive polls therefore cover every instant exactly once,
 whatever the server does with ties: a bulk edit that stamps four hundred changes
 with one timestamp falls entirely inside one answer or entirely inside the next.
 

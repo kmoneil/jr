@@ -175,13 +175,49 @@ func TestTwoConsecutiveWindowsReportEveryChangeExactlyOnce(t *testing.T) {
 		}
 	}
 
-	// And the boundary is where it was claimed to be: the tie belongs to the
-	// first window, not split between them.
-	if !first.Holds(changes[1]) {
-		t.Error("a change at the upper bound is not in the window that claimed it")
+	// And the tie is whole on one side. The first window's clock read in its
+	// second, so none of it is claimed until that second has finished, and all
+	// of it belongs to the next window.
+	if first.Holds(changes[1]) {
+		t.Error("a change in the second the clock read in was claimed before " +
+			"that second had finished")
 	}
-	if second.Holds(changes[1]) {
-		t.Error("a change at the previous bound is reported again by the next window")
+	if !second.Holds(changes[1]) {
+		t.Error("the next window does not report the second the previous " +
+			"clock read in")
+	}
+}
+
+// TestAWindowLeavesTheSecondItsClockReadInToTheNextWindow is issue 321. The
+// clock reads 14:30:00.300, the search runs, and a change is written at
+// 14:30:00.700, after it. A window ending at 14:30:00 claimed that change
+// although its search could not have seen it, and the next window, opening
+// after 14:30:00, excluded it: reported by no poll, at exit 0, with a cursor.
+func TestAWindowLeavesTheSecondItsClockReadInToTheNextWindow(t *testing.T) {
+	clock := time.Date(2026, 8, 17, 14, 30, 0, 300e6, time.UTC)
+	written := time.Date(2026, 8, 17, 14, 30, 0, 700e6, time.UTC)
+
+	first, err := issue.NewChangeWindow(time.Date(2026, 8, 17, 14, 0, 0, 0, time.UTC), clock)
+	if err != nil {
+		t.Fatalf("first window: %v", err)
+	}
+	if first.Holds(written) {
+		t.Errorf("a window whose clock read at %s claims a change written at %s",
+			clock.Format(time.RFC3339Nano), written.Format(time.RFC3339Nano))
+	}
+
+	after, ok := first.Cursor(site.Cloud).Instant()
+	if !ok {
+		t.Fatal("the cursor carries no instant")
+	}
+	second, err := issue.NewChangeWindow(after, clock.Add(5*time.Second))
+	if err != nil {
+		t.Fatalf("second window: %v", err)
+	}
+	if !second.Holds(written) {
+		t.Errorf("the change at %s is in neither window: the first ends at %s, "+
+			"the second opens after %s", written.Format(time.RFC3339Nano),
+			first.Through.Format(time.RFC3339), second.After.Format(time.RFC3339))
 	}
 }
 
@@ -294,15 +330,26 @@ func TestAWindowThatRunsBackwardsIsRefused(t *testing.T) {
 	}
 }
 
-// TestAnEmptyWindowIsAllowed. Two polls a second apart are ordinary, and a
-// window whose ends are equal reports the changes stamped exactly there.
+// TestAnEmptyWindowIsAllowed. Two polls inside one second are ordinary, and so
+// is a bound in the second the clock reads in: a cursor minted before issue 321
+// was fixed, or a --since naming the current second. Neither is ahead of the
+// clock, so neither is refused, and the window ends where it began rather than
+// a second earlier: a cursor that moved backwards would report that second
+// again on the next poll.
 func TestAnEmptyWindowIsAllowed(t *testing.T) {
 	at := time.Date(2026, 8, 17, 14, 0, 0, 0, time.UTC)
-	w, err := issue.NewChangeWindow(at, at)
-	if err != nil {
-		t.Fatalf("window: %v", err)
-	}
-	if w.Holds(at) {
-		t.Error("a change at the previous bound was reported again")
+	for _, clock := range []time.Time{at, at.Add(300 * time.Millisecond)} {
+		w, err := issue.NewChangeWindow(at, clock)
+		if err != nil {
+			t.Fatalf("window at clock %s: %v", clock.Format(time.RFC3339Nano), err)
+		}
+		if w.Holds(at) {
+			t.Error("a change at the previous bound was reported again")
+		}
+		if !w.Through.Equal(at) {
+			t.Errorf("window from %s at clock %s ends at %s, want it to end where "+
+				"it began", at.Format(time.RFC3339), clock.Format(time.RFC3339Nano),
+				w.Through.Format(time.RFC3339))
+		}
 	}
 }
