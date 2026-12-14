@@ -136,6 +136,11 @@ type ListOptions struct {
 	// response size, and the two deployments bound that differently — see
 	// Issue.ThreadStartAt.
 	WithComments bool
+	// ThreadCounted says the thread is counted and not written: TSV carries a
+	// thread as its two numbers and no comment body. A body nothing prints is
+	// no reason to refuse the row, and a warning about one sends somebody
+	// looking for text that is not in the answer.
+	ThreadCounted bool
 	// SortField is the field id the query is ordered by, when the caller named
 	// one, so the last row's value can say where a cut walk stopped. It is
 	// fetched beside Fields and never added to them, for the reason `comment`
@@ -846,8 +851,8 @@ func requestFields(opt ListOptions) []string {
 // request asked for so the two cannot disagree.
 func (o ListOptions) projections() Projections {
 	return Projections{
-		Comments: o.WithComments, Worklogs: o.WithWorklogs,
-		Changelog: o.WithChangelog,
+		Comments: o.WithComments, CommentsCounted: o.ThreadCounted,
+		Worklogs: o.WithWorklogs, Changelog: o.WithChangelog,
 	}
 }
 

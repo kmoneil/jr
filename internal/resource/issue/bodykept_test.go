@@ -235,6 +235,55 @@ func TestATSVColumnStillRefusesADocument(t *testing.T) {
 	assertRefusedFor(t, got, "--format xml, json or yaml")
 }
 
+// TestATSVListCountsAThreadItDoesNotWrite is `issue list --with-comments`
+// under TSV over a comment markdown cannot hold. TSV carries a thread as two
+// numbers and no body, so the row is written and nothing is said about the
+// comment. It used to be refused ADF_UNREPRESENTABLE for a body that was never
+// going to be printed. In XML the same comment is in the answer, so it is
+// there as the document and the warning names it.
+//
+// list-thread-kept.cloud.json is list-kept-recorded.cloud.json with the
+// colour taken off the description's heading, so the comment is the only body
+// markdown cannot hold and the description column cannot be what refuses.
+func TestATSVListCountsAThreadItDoesNotWrite(t *testing.T) {
+	const recordedDescription = `[{"id":"description","key":"description",` +
+		`"name":"Description","custom":false,"clauseNames":["description"],` +
+		`"schema":{"type":"string","system":"description"}}]`
+	list := func(f render.Format) keptStream {
+		return runKeptCatalogue(t, recordedDescription, "issue.list",
+			"list-thread-kept.cloud.json", nil, f,
+			func(f registry.Flags) {
+				f.SetString("jql", "key = "+keptKey)
+				f.SetInt("limit", 50)
+				f.SetString("field", "description")
+				f.SetBool("with-comments", true)
+			}, nil)
+	}
+
+	got := list(render.TSV)
+	if got.err != nil {
+		t.Fatalf("list --with-comments under TSV refused a body it does not print: %v",
+			got.err)
+	}
+	if !strings.Contains(got.stdout, "\t1\t") {
+		t.Errorf("the row does not count the comment:\n%s", got.stdout)
+	}
+	if got.stderr != "" {
+		t.Errorf("TSV said something about a body it does not print:\n%s", got.stderr)
+	}
+
+	got = list(render.XML)
+	if got.err != nil {
+		t.Fatalf("list --with-comments --format xml: %v", got.err)
+	}
+	if !strings.Contains(got.stdout, `<body format="adf">`) {
+		t.Errorf("the comment is not in the XML answer as the document:\n%s", got.stdout)
+	}
+	if !strings.Contains(got.stderr, issue.BodyKeptCode) {
+		t.Errorf("nothing said the comment was kept as the document:\n%s", got.stderr)
+	}
+}
+
 // TestAStructuredListCarriesTheDocument is the same two collections in the
 // formats that put a format attribute beside each body.
 func TestAStructuredListCarriesTheDocument(t *testing.T) {

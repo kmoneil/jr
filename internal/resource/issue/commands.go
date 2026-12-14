@@ -507,7 +507,10 @@ func runList(
 		PageToken:    inv.Flags.String("page-token"),
 		Fields:       RequestedFields(resolvedFields(inv)),
 		WithComments: inv.Flags.Bool(withCommentsFlag),
-		SortField:    sortedBy,
+		// The stream's format, not the invocation's: with no --format the
+		// invocation reads XML and the rows go out as TSV.
+		ThreadCounted: out.Format() == render.TSV,
+		SortField:     sortedBy,
 	}, func(page []Issue, total int) error {
 		if anyThreadClipped(page) {
 			clipped = true
