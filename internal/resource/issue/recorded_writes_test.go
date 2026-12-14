@@ -44,9 +44,12 @@ func TestTheRecordedWritesAreConversationsAServerHad(t *testing.T) {
 		args     []string
 		flags    map[string]string
 		bools    map[string]bool
+		// screen is the recorded create screen a create reads first.
+		screen string
 	}{
 		{
 			name: "create", cassette: "create-recorded", command: "issue.create",
+			screen: "createscreen-recorded.datacenter.json",
 			flags: map[string]string{
 				"project": "ENG", "type": "Task",
 				"summary":     "Recorded write path",
@@ -123,6 +126,10 @@ func TestTheRecordedWritesAreConversationsAServerHad(t *testing.T) {
 				t.Fatalf("%s is not registered", tc.command)
 			}
 			conn, replayer := recordedConn(t, tc.cassette+".datacenter.json")
+			if tc.screen != "" {
+				conn, replayer = withCreateScreen(t, tc.cassette+".datacenter.json",
+					tc.screen, 1)
+			}
 
 			flags := registry.NewFlags()
 			for name, value := range tc.flags {

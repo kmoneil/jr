@@ -786,10 +786,13 @@ func TestDryRunSendsNothing(t *testing.T) {
 		command, fixture string
 		args             []string
 		flags            map[string]string
+		// screen is the recorded create screen a create's preview reads.
+		screen string
 	}{
 		{
 			command: "issue.create", fixture: "create.datacenter.json",
-			flags: map[string]string{"type": "Bug", "summary": "a summary"},
+			flags:  map[string]string{"type": "Bug", "summary": "a summary"},
+			screen: "createscreen-bug-recorded.datacenter.json",
 		},
 		{
 			command: "issue.edit", fixture: "edit.datacenter.json",
@@ -803,6 +806,9 @@ func TestDryRunSendsNothing(t *testing.T) {
 		t.Run(tc.command, func(t *testing.T) {
 			cmd, _ := registry.Lookup(tc.command)
 			conn, replayer := replayConn(t, tc.fixture)
+			if tc.screen != "" {
+				conn, replayer = withCreateScreen(t, tc.fixture, tc.screen, 1)
+			}
 
 			flags := registry.NewFlags()
 			for k, v := range tc.flags {

@@ -28,9 +28,17 @@ func markupJira(t *testing.T, kind string) string {
 		case strings.HasSuffix(r.URL.Path, "/serverInfo"):
 			_, _ = w.Write([]byte(`{"version":"10.4.0","deploymentType":"` + kind + `",` +
 				`"serverTime":"2026-09-23T12:00:00.000+0000"}`))
-		case strings.Contains(r.URL.Path, "/createmeta"):
-			_, _ = w.Write([]byte(`{"projects":[{"key":"ENG","issuetypes":[` +
-				`{"id":"1","name":"Task","fields":{}}]}]}`))
+		// The create screen a Data Center create reads before it is sent:
+		// ENG's issue types, then Task's fields.
+		case strings.HasSuffix(r.URL.Path, "/createmeta/ENG/issuetypes"):
+			_, _ = w.Write([]byte(`{"total":1,"isLast":true,"values":[` +
+				`{"id":"1","name":"Task","subtask":false}]}`))
+		case strings.Contains(r.URL.Path, "/createmeta/ENG/issuetypes/"):
+			_, _ = w.Write([]byte(`{"total":4,"isLast":true,"values":[` +
+				`{"fieldId":"project","name":"Project"},` +
+				`{"fieldId":"issuetype","name":"Issue Type"},` +
+				`{"fieldId":"summary","name":"Summary"},` +
+				`{"fieldId":"description","name":"Description"}]}`))
 		case r.Method == http.MethodPost:
 			_, _ = w.Write([]byte(`{"id":"1","key":"ENG-1",` +
 				`"self":"http://example.invalid/rest/api/2/issue/1"}`))

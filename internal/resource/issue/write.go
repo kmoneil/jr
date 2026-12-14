@@ -88,8 +88,13 @@ func createCommand() *registry.Command {
 		Description: strings.TrimSpace(`
 Creates one issue in the resolved project.
 
---type is resolved against the project's create screen, so a name that does not
-exist is refused with the types that do rather than sent for Jira to reject.
+On Data Center the create is checked against the project's create screen for
+--type before anything is sent, --dry-run included: a type the project does not
+have is refused with the types it does, and a field the screen does not hold is
+refused as FIELD_NOT_ON_SCREEN, since Data Center refuses that create. The
+screen is cached for a day and read again from the site before it refuses.
+Cloud was measured creating with fields its create screen does not list, so
+there the screen, and the type, are Jira's to check.
 
 --idempotency-key makes a retry safe. The key is recorded before the request is
 sent, and a second run with the same key returns the original issue instead of
@@ -437,6 +442,10 @@ func runCreate(ctx context.Context, inv *registry.Invocation) (*render.Doc, erro
 		Parent:      inv.Flags.String("parent"),
 		Fields:      fieldWrites(inv),
 	})
+	if err != nil {
+		return nil, err
+	}
+	err = checkCreateScreen(ctx, inv, client, project, inv.Flags.String("type"), req)
 	if err != nil {
 		return nil, err
 	}

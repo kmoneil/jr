@@ -362,6 +362,7 @@ func TestFieldWriteReachesCreate(t *testing.T) {
 		Jira: &stubSession{
 			doer: &stubDoer{body: writeCatalogueJSON},
 			kind: site.DataCenter, project: "ENG",
+			createScreen: []string{"customfield_10111"},
 		},
 		Flags: flags, Stderr: io.Discard, Progress: registry.NoProgress,
 	}
