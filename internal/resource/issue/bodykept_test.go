@@ -384,3 +384,40 @@ func TestTheFeedRefusesOnlyWhereABodyCannotBeWritten(t *testing.T) {
 		runKeptActivity(t, render.XML, func(f registry.Flags) { f.SetInt("body-chars", 5) }),
 		"--body-chars cannot cut a document")
 }
+
+// TestABodyThisToolCannotReadNamesACommandThatTakesRawBody is `issue list
+// --field description` over a description adf.Parse refuses. Every refusal
+// used to say "--raw-body emits the document exactly as Jira sent it", and
+// `issue list` does not take --raw-body, so following it exited 2 on an unknown
+// flag. The remedy now names `issue get --raw-body`, which every build has.
+//
+// list-unreadable.cloud.json is list-kept-recorded.cloud.json with the
+// description's root node made a paragraph, the one shape Parse refuses that a
+// server could plausibly send.
+func TestABodyThisToolCannotReadNamesACommandThatTakesRawBody(t *testing.T) {
+	const recordedDescription = `[{"id":"description","key":"description",` +
+		`"name":"Description","custom":false,"clauseNames":["description"],` +
+		`"schema":{"type":"string","system":"description"}}]`
+	got := runKeptCatalogue(t, recordedDescription, "issue.list",
+		"list-unreadable.cloud.json", nil, render.XML,
+		func(f registry.Flags) {
+			f.SetString("jql", "key = "+keptKey)
+			f.SetInt("limit", 50)
+			f.SetString("field", "description")
+			f.SetBool("with-comments", true)
+		}, nil)
+	if got.err == nil {
+		t.Fatal("a description this tool cannot read was listed")
+	}
+	e := errs.Coerce(got.err)
+	if e.Code != "MALFORMED_ADF" {
+		t.Fatalf("code = %q, want MALFORMED_ADF", e.Code)
+	}
+	if !strings.Contains(e.Remedy, "issue get <key> --raw-body") {
+		t.Errorf("the remedy does not name a command that takes --raw-body: %q", e.Remedy)
+	}
+	if strings.HasPrefix(e.Remedy, "--raw-body") {
+		t.Errorf("the remedy offers --raw-body as a flag of issue list, which has none: %q",
+			e.Remedy)
+	}
+}

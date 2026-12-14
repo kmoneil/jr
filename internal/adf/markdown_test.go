@@ -492,8 +492,12 @@ func TestUnknownNodeFieldIsRefusedRatherThanDropped(t *testing.T) {
 	if e.Code != "MALFORMED_ADF" {
 		t.Errorf("code = %q, want MALFORMED_ADF", e.Code)
 	}
-	if !strings.Contains(e.Remedy, "--raw-body") {
-		t.Errorf("remedy %q does not offer --raw-body", e.Remedy)
+	// No remedy here: the way forward is the caller's to name. It used to be
+	// "--raw-body emits the document", which `issue list` does not take and
+	// which means nothing to a document the caller wrote. The read path's
+	// remedy is TestABodyThisToolCannotReadNamesACommandThatTakesRawBody.
+	if e.Remedy != "" {
+		t.Errorf("remedy %q names a way out this package cannot know is there", e.Remedy)
 	}
 }
 

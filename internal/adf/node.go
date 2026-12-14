@@ -47,6 +47,12 @@ type Node struct {
 // reporting the result as the description — the failure this package exists to
 // avoid. A caller that wants the document whatever it holds asks for it
 // unconverted.
+//
+// The refusals carry no remedy. The way out depends on the caller, and this
+// package cannot see it: `issue list` reads a description here and does not
+// take --raw-body, which every refusal used to name, and `issue comment add
+// --body-format adf` parses the caller's own document here, where --raw-body
+// means nothing at all.
 func Parse(raw []byte) (Node, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -56,21 +62,18 @@ func Parse(raw []byte) (Node, error) {
 		return Node{}, errs.Remote("MALFORMED_ADF",
 			"Jira returned a document this tool cannot read").
 			WithDetail("%s", err.Error()).
-			WithRemedy("--raw-body emits the document exactly as Jira sent it").
 			Wrap(err)
 	}
 	// A second value after the document means this is not one document, and
 	// converting the first while ignoring the rest is the same silent loss.
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return Node{}, errs.Remote("MALFORMED_ADF",
-			"Jira returned more than one document where one belongs").
-			WithRemedy("--raw-body emits the document exactly as Jira sent it")
+			"Jira returned more than one document where one belongs")
 	}
 	if n.Type != "doc" {
 		return Node{}, errs.Remote("MALFORMED_ADF",
 			"the document's root node is not a doc").
-			WithDetail("root node type is %q", n.Type).
-			WithRemedy("--raw-body emits the document exactly as Jira sent it")
+			WithDetail("root node type is %q", n.Type)
 	}
 	return n, nil
 }
