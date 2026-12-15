@@ -110,9 +110,11 @@ document structure the API requires, because containing text is exact where
 interpreting it is not.
 
 --body-format markdown converts it instead, refusing by name anything the
-subset cannot hold rather than approximating it. --body-format adf takes an
-Atlassian Document Format document as JSON and sends it as given. Both are
-Cloud only: Data Center stores wiki markup, and there is no converter to it.
+subset cannot hold rather than approximating it. Coloured text is
+{color:#0747a6}text{color}, as Jira's wiki markup writes it, with the colour
+as # and six hex digits. --body-format adf takes an Atlassian Document Format
+document as JSON and sends it as given. Both are Cloud only: Data Center
+stores wiki markup, and there is no converter to it.
 
 --field sets anything the flags above do not name, by field id or by field
 name: --field customfield_10140=5 or --field 'Story Points=5'. The value is

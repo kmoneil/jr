@@ -114,7 +114,7 @@ func lossyBodyFlag() registry.Flag {
 	return registry.Flag{
 		Name: lossyBodyFlagName, Type: registry.TypeBool,
 		Usage: "convert a Cloud body to markdown with the marks markdown cannot " +
-			`hold (colour, underline, and the like) dropped, said with lossy="true" ` +
+			`hold (highlight, underline, and the like) dropped, said with lossy="true" ` +
 			"and a warning, rather than reporting the document",
 	}
 }
@@ -276,7 +276,7 @@ a document, so the default TSV refuses such a body by name. --raw-body emits
 every body as the document. The format attribute says which you have.
 
 --lossy-body converts a body whose only obstacle is a mark markdown cannot
-hold (colour, underline, sub- and superscript, an inline comment's highlight)
+hold (a highlight, underline, sub- and superscript, an inline comment's anchor)
 by dropping those marks, in every format, TSV included. A body it dropped
 something from says lossy="true" and gets a BODY_MARKS_DROPPED warning naming
 the marks; one it still cannot convert is treated as it is without the flag.

@@ -56,6 +56,12 @@ func FuzzMarkedParagraphConverts(f *testing.F) {
 		{"ab", []byte{markCode | markStrong, markStrong}},
 		// Every mark at once, which nothing hand-written would think to try.
 		{"abc", []byte{markStrong | markEm | markStrike | markCode | markLink}},
+		// A colour, whose braces sit outside everything else, and two colours
+		// flush against each other, the shape a template's headings never
+		// have and a hand-coloured sentence does.
+		{"a b", []byte{markColour | markStrong, markColour | markOtherColour | markLink}},
+		// Text that spells a colour token, beside a colour of its own.
+		{"{color}{color:#0747a6}", []byte{0, markColour}},
 	} {
 		f.Add(seed.text, seed.marks)
 	}
@@ -119,15 +125,20 @@ const (
 	maxRunes = 512
 )
 
-// The mark plan's bits. Five of them, because spanMarks is link, strong, em and
-// strike, and code is the fifth: it sits innermost and verbatim rather than in
-// that list, which is exactly why it interacts with the others differently.
+// The mark plan's bits. Five of them name a mark, because spanMarks is
+// textColor, link, strong, em and strike, and code is the sixth: it sits
+// innermost and verbatim rather than in that list, which is exactly why it
+// interacts with the others differently. markOtherColour picks the colour, so
+// two neighbouring colours can differ; alone it names nothing, because Jira
+// keeps one colour on a character.
 const (
 	markStrong = 1 << iota
 	markEm
 	markStrike
 	markCode
 	markLink
+	markColour
+	markOtherColour
 )
 
 // builtParagraph builds a one-paragraph document whose text is cut into runs,
@@ -187,6 +198,14 @@ func marksFor(bits byte) []adf.Mark {
 	}
 	if bits&markCode != 0 {
 		out = append(out, adf.Mark{Type: "code"})
+	}
+	if bits&markColour != 0 {
+		// Upper case for the second, because Jira keeps the case it was sent.
+		colour := "#0747a6"
+		if bits&markOtherColour != 0 {
+			colour = "#FF5630"
+		}
+		out = append(out, adf.Mark{Type: "textColor", Attrs: map[string]any{"color": colour}})
 	}
 	return out
 }

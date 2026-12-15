@@ -145,8 +145,10 @@ it is not.
 
 --body-format markdown parses it instead. A construct the subset cannot hold is
 refused by name rather than approximated, and a single newline joins its lines,
-which is what markdown means by one. --body-format adf takes a document as
-JSON. Both are Cloud only, because Data Center stores wiki markup.
+which is what markdown means by one. Coloured text is
+{color:#0747a6}text{color}, as Jira's wiki markup writes it. --body-format adf
+takes a document as JSON. Both are Cloud only, because Data Center stores wiki
+markup.
 
 --if-unchanged refuses the comment if the issue changed since you read it,
 exactly as on issue edit. A comment moves the issue's updated as an edit does,

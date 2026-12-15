@@ -784,10 +784,23 @@ do not catch, add the test in the same change and cite it here.
   layout is treated as it is without the flag. A body something was dropped from
   carries `lossy="true"` and a `BODY_MARKS_DROPPED` warning naming the marks; one
   nothing was dropped from carries neither, so the attribute's absence still
-  means the markdown is the whole document (issue 315).
+  means the markdown is the whole document (issue 315). A mark markdown can
+  write is never dropped: since issue 337 a colour is written, flag or no flag.
   **Enforced by:** `TestEveryMarkMarkdownCannotHoldIsDroppedAndCounted`,
   `TestOnlyMarksAreDropped`, `TestABodyWithNothingToDropIsNotCalledLossy`,
-  `TestLossyBodyReadsAColouredHeadingAsMarkdown`, `TestLossyBodyOnAListRow`.
+  `TestLossyBodyReadsAColouredHeadingAsMarkdown`, `TestLossyBodyOnAListRow`,
+  `TestAColourIsWrittenNotDropped`.
+- **A colour is written, and a malformed one is refused rather than sent.**
+  Coloured text is `{color:#rrggbb}text{color}` in both directions, so a
+  coloured body round-trips through markdown. Either token outside a code span
+  is the colour and never text, and text holding one is written `\{color}`, so
+  a typo is refused naming its line instead of reaching Jira as its characters,
+  which is what both obvious spellings did before (issue 337). A colour inside a
+  colour is refused because Jira, given two on one character, keeps the first
+  and answers 204.
+  **Enforced by:** `TestColouredMarkdownSurvivesTheRoundTrip`,
+  `TestTheTokensAsTextAreEscaped`, `TestAColourJiraCannotStoreIsRefused`,
+  `TestAColourMarkdownCannotSpellIsKeptAsTheDocument`.
 - **A field the server did not send is absent, not defaulted.** A `bool` cannot
   hold "not said", so `hasScreen` and `isPrivate` are `*bool` and the attribute
   is written only when the server sent one. An absence needs a documented

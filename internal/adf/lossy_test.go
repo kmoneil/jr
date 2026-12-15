@@ -32,7 +32,6 @@ func paraNode(content string) string {
 var markdownlessMarks = map[string]string{
 	"underline":       `{"type":"underline"}`,
 	"subsup":          `{"type":"subsup","attrs":{"type":"sup"}}`,
-	"textColor":       `{"type":"textColor","attrs":{"color":"#0747a6"}}`,
 	"backgroundColor": `{"type":"backgroundColor","attrs":{"color":"#fedec8"}}`,
 	"alignment":       `{"type":"alignment","attrs":{"align":"center"}}`,
 	"indentation":     `{"type":"indentation","attrs":{"level":1}}`,
@@ -68,11 +67,16 @@ func TestEveryMarkMarkdownCannotHoldIsDroppedAndCounted(t *testing.T) {
 	}
 }
 
-// TestTheMarksMarkdownCanHoldSurviveTheDrop: bold, a link and a code span on
-// the same text as a colour are written as ToMarkdown writes them.
+// textColor is the mark a template's headings carry. It is not dropped: since
+// issue 337 markdown spells it, and a mark that can be written is kept.
+const textColor = `{"type":"textColor","attrs":{"color":"#0747a6"}}`
+
+// TestTheMarksMarkdownCanHoldSurviveTheDrop: bold and a colour, a link and a
+// code span, on the same text as a mark that is dropped, are written as
+// ToMarkdown writes them.
 func TestTheMarksMarkdownCanHoldSurviveTheDrop(t *testing.T) {
 	doc := para(`{"type":"text","text":"bold","marks":[{"type":"strong"},` +
-		markdownlessMarks["textColor"] + `]},{"type":"text","text":" "},` +
+		textColor + `,` + markdownlessMarks["subsup"] + `]},{"type":"text","text":" "},` +
 		`{"type":"text","text":"link","marks":[{"type":"link","attrs":` +
 		`{"href":"https://example.invalid/x"}},` + markdownlessMarks["underline"] + `]},` +
 		`{"type":"text","text":" "},{"type":"text","text":"x()","marks":[{"type":"code"},` +
@@ -81,11 +85,30 @@ func TestTheMarksMarkdownCanHoldSurviveTheDrop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ToLossyMarkdown: %v", err)
 	}
-	if want := "**bold** [link](https://example.invalid/x) `x()`"; got != want {
+	if want := "{color:#0747a6}**bold**{color} [link](https://example.invalid/x) `x()`"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if want := "backgroundColor x1, textColor x1, underline x1"; dropped.Summary() != want {
+	if want := "backgroundColor x1, subsup x1, underline x1"; dropped.Summary() != want {
 		t.Errorf("summary = %q, want %q", dropped.Summary(), want)
+	}
+}
+
+// TestAColourIsWrittenNotDropped: issue 315's motivating story, a heading in a
+// template's colour, converts with the flag exactly as it does without it, and
+// the flag reports dropping nothing, so the body is not labelled lossy.
+func TestAColourIsWrittenNotDropped(t *testing.T) {
+	doc := wrap(`{"type":"heading","attrs":{"level":3},"content":[{"type":"text",` +
+		`"text":"User Story","marks":[` + textColor + `]}]}`)
+	want, err := convert(t, doc)
+	if err != nil {
+		t.Fatalf("ToMarkdown: %v", err)
+	}
+	got, dropped, err := lossy(t, doc)
+	if err != nil {
+		t.Fatalf("ToLossyMarkdown: %v", err)
+	}
+	if got != want || got != "### {color:#0747a6}User Story{color}" || dropped.Any() {
+		t.Errorf("got %q dropping %v, want %q dropping nothing", got, dropped.Marks, want)
 	}
 }
 
@@ -111,9 +134,9 @@ func TestADocumentWithNothingToDropConvertsExactly(t *testing.T) {
 // has never heard of may carry an address the way a link does, and a merged
 // cell or a layout is content rather than how it looked, so each is refused
 // with the caller's leave as it is without it, and names itself rather than
-// the colour beside it.
+// the highlight beside it.
 func TestOnlyMarksAreDropped(t *testing.T) {
-	coloured := `{"type":"text","text":"c","marks":[` + markdownlessMarks["textColor"] + `]}`
+	coloured := `{"type":"text","text":"c","marks":[` + markdownlessMarks["backgroundColor"] + `]}`
 	cases := []struct {
 		name, adf, says string
 	}{{
@@ -152,10 +175,10 @@ func TestOnlyMarksAreDropped(t *testing.T) {
 
 // TestTheDocumentPassedInIsNotChanged: a body converted lossily may still be
 // reported as the document when the conversion refuses, and that document
-// has to be the one Jira sent, colour and all.
+// has to be the one Jira sent, underline and all.
 func TestTheDocumentPassedInIsNotChanged(t *testing.T) {
 	raw := wrap(`{"type":"heading","attrs":{"level":3},"content":[{"type":"text",` +
-		`"text":"User Story","marks":[` + markdownlessMarks["textColor"] + `]}]}`)
+		`"text":"User Story","marks":[` + markdownlessMarks["underline"] + `]}]}`)
 	parsed, err := adf.Parse([]byte(raw))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -174,7 +197,7 @@ func TestTheDocumentPassedInIsNotChanged(t *testing.T) {
 // looking, so it is the earliest in the document, not the deepest or the last.
 func TestFirstIsTheFirstMarkDroppedInDocumentOrder(t *testing.T) {
 	doc := wrap(`{"type":"heading","attrs":{"level":3},"content":[{"type":"text",` +
-		`"text":"Story","marks":[` + markdownlessMarks["textColor"] + `]}]},` +
+		`"text":"Story","marks":[` + markdownlessMarks["backgroundColor"] + `]}]},` +
 		`{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader",` +
 		`"content":[{"type":"paragraph","content":[{"type":"text","text":"h","marks":[` +
 		markdownlessMarks["underline"] + `]}]}]}]}]}`)

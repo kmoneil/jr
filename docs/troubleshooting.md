@@ -954,7 +954,7 @@ $ jr issue activity --since -1d --body-chars 120
 
 ### `ADF_UNREPRESENTABLE`
 
-A Cloud body holds something markdown cannot represent (coloured text, an
+A Cloud body holds something markdown cannot represent (highlighted text, an
 underline, a layout, a merged table cell) and the command had nowhere to put
 the document instead. Exit 2. There are two such places.
 
@@ -969,7 +969,7 @@ Jira sent while every other body stays markdown:
 
 ```console
 $ jr issue comment list ENG-1
-# → ADF_UNREPRESENTABLE: the document contains coloured text, which markdown
+# → ADF_UNREPRESENTABLE: the document contains highlighted text, which markdown
 #   cannot represent (at doc > paragraph > text)
 $ jr issue comment list ENG-1 --format json
 ```
@@ -977,7 +977,7 @@ $ jr issue comment list ENG-1 --format json
 The second is `issue activity --body-chars`, because a document cut short is
 not a document. Drop the bound for that run.
 
-If what it names is a mark (coloured text, an underline, superscript), and
+If what it names is a mark (highlighted text, an underline, superscript), and
 losing it is acceptable, `--lossy-body` converts the body with the mark dropped,
 in a TSV column and under `--body-chars` too. See `BODY_MARKS_DROPPED` below.
 
@@ -1000,8 +1000,8 @@ body written:
 ```console
 $ jr issue get ENG-1
 # → BODY_KEPT_AS_ADF: the description of ENG-1 is reported as the document
-#   Jira sent, format="adf": the document contains coloured text, which
-#   markdown cannot represent, at doc > heading > text
+#   Jira sent, format="adf": the document contains highlighted text, which
+#   markdown cannot represent, at doc > paragraph > text
 ```
 
 Nothing in the record is approximated, and nothing else in it changes. A script
@@ -1010,8 +1010,9 @@ warning appeared. `--raw-body` reports every body as the document and warns
 about none.
 
 When the construct is a mark and you would rather read markdown without it,
-which is the usual case for an issue template's coloured headings, pass
-`--lossy-body`.
+pass `--lossy-body`. Coloured text is not such a construct: it is written as
+`{color:#0747a6}text{color}`, so an issue template's coloured headings come
+back as markdown without the flag.
 
 ### `BODY_MARKS_DROPPED`
 
@@ -1023,12 +1024,12 @@ how many of each, and where the first sat:
 ```console
 $ jr issue get ENG-1 --lossy-body
 # → BODY_MARKS_DROPPED: the description of ENG-1 is markdown without the marks
-#   markdown cannot hold, lossy="true": dropped textColor x3, the first at
-#   doc > heading > text
+#   markdown cannot hold, lossy="true": dropped backgroundColor x3, the first at
+#   doc > paragraph > text
 ```
 
 The text is all there; what is gone is how it looked. Do not write a lossy body
-back to Jira unless losing the colour is what you mean: read the issue again
+back to Jira unless losing the highlight is what you mean: read the issue again
 without the flag, or with `--raw-body`, for a copy.
 
 ### `LOSSY_BODY_AND_RAW_BODY`
@@ -1036,6 +1037,31 @@ without the flag, or with `--raw-body`, for a copy.
 `--raw-body` asks for every body as the document Jira sent and `--lossy-body`
 for markdown that is not, so the two together cannot both be honoured. Exit 2,
 before any request. Pass the one you mean.
+
+### `MARKDOWN_UNSUPPORTED`
+
+`--body-format markdown` was given something the supported subset cannot store
+in Jira Cloud. Exit 2, before any request. The message names the construct and
+`detail` the line it is on. Rewrite that line, or send the body with
+`--body-format text` to store the characters as typed.
+
+Coloured text is spelled `{color:#0747a6}text{color}`, and a typo in it is
+refused rather than sent as its characters:
+
+```console
+$ jr issue edit ENG-1 --body-format markdown \
+    --description '### {color:red}User Story{color}'
+# → MARKDOWN_UNSUPPORTED: this markdown holds the colour "red", which Jira has
+#   no way to store (line 1)
+$ jr issue edit ENG-1 --body-format markdown \
+    --description '### {color:#0747a6}User Story{color}'
+```
+
+The colour is `#` and six hex digits, the only form Jira Cloud stores; a name
+is not translated, since which hex it means would be a guess. A colour never
+closed, a `{color}` that closes nothing, and a colour inside another colour are
+refused the same way. To write the characters themselves, escape the brace:
+`\{color}`.
 
 ### `UNKNOWN_FIELD` / `AMBIGUOUS_FIELD`
 

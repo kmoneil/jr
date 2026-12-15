@@ -1743,15 +1743,17 @@ versions — the fields worth fetching one issue at a time.
 
 Data Center serves wiki markup, which is carried through unchanged. Cloud
 serves an Atlassian Document Format object, which is converted to markdown
-losslessly or not at all. A description holding something markdown cannot
-represent, such as coloured text, comes back as the document Jira sent, with
+losslessly or not at all. Coloured text is written as Jira's wiki markup
+writes it, {color:#0747a6}text{color}, which --body-format markdown reads
+back. A description holding something markdown cannot represent, such as
+highlighted text, comes back as the document Jira sent, with
 format="adf" and a BODY_KEPT_AS_ADF warning naming the construct; it is never
 approximated. --raw-body emits every body as the document. The format
 attribute says which you have.
 
 --lossy-body is the approximation, asked for by name: a body whose only
-obstacle is a mark markdown cannot hold, such as an issue template's coloured
-headings, converts with those marks dropped. It says lossy="true" on the body
+obstacle is a mark markdown cannot hold, such as a highlight or an underline,
+converts with those marks dropped. It says lossy="true" on the body
 and BODY_MARKS_DROPPED on stderr, naming the marks, so a caller about to write
 the body back knows it is not a copy. A body that still cannot be markdown
 comes back as the document, as it does without the flag.

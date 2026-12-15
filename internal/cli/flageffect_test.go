@@ -438,8 +438,9 @@ var flagWithNoObservableEffect = map[string]string{
 	// hold, and sweepBody holds none. Giving it one would not fix this: the
 	// default read already reports such a body as the document, so --raw-body
 	// would read the same with and without and this exemption would move to
-	// it. Each read is driven instead against the recordings of the issue-305
-	// probe, a coloured heading, a coloured comment and an underlined note.
+	// it. Each read is driven instead against the recordings of the kept-body
+	// probe: a coloured heading over a highlighted word, a coloured and
+	// highlighted comment, and an underlined note.
 	"issue.get/--lossy-body": "the sweep's body has no mark to drop; " +
 		"TestLossyBodyReadsAColouredHeadingAsMarkdown",
 	"issue.list/--lossy-body": "the sweep's body has no mark to drop; " +

@@ -77,6 +77,8 @@ func FuzzMarkdownRoundTrips(f *testing.F) {
 		"| a |\n| --- |\n| b |", "```go\nx\n```", "---",
 		"[t](u)", "<https://x.invalid>", "![a](jira-media:c/i)",
 		"[@a](jira-user:1)", "[s](jira-status:red)", "[d](jira-date:0)",
+		"{color:#0747a6}c{color}", "### {color:#0747a6}User Story{color}",
+		"\\{color}", "{color:#0747a6}[l](u){color}{color:#FF5630} **b** {color}",
 		"    four spaces", "trailing ", "\\| pipe | row |", "a_b_c",
 		"*a * b*", "**a\\`b**", "[a](<b c>)", "***x***", "- a\n\n  - b",
 

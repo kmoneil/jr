@@ -157,7 +157,7 @@ body there becomes an ADF document where a brace is a brace.
 ## A Cloud body is not always markdown
 
 Without `--raw-body`, a Cloud description, comment or worklog note comes back as
-markdown, except one holding something markdown cannot represent: coloured
+markdown, except one holding something markdown cannot represent: highlighted
 text, an underline, a layout. That body comes back as the ADF document Jira
 sent, exact, with `format="adf"` on its element, and stderr carries a
 `BODY_KEPT_AS_ADF` warning naming it. Exit 0, and the rest of the record is
@@ -171,26 +171,45 @@ jr issue get ENG-1
 
 **Read `format` before treating a body as markdown.** Quoting a body that came
 back as `adf` as if it were prose hands somebody a JSON document. The text the
-reader sees is inside it, in `text` nodes; the colour or underline that kept it
-there is in `marks`.
+reader sees is inside it, in `text` nodes; the highlight or underline that kept
+it there is in `marks`.
 
 A TSV listing (`issue comment list`, `issue activity` by default) has no column
 for `format`, so it refuses such a body with `ADF_UNREPRESENTABLE` instead. Pass
 `--format json` and the same body comes back as the document.
 
 **To read such a body rather than walk it, pass `--lossy-body`.** When what kept
-it is a mark (colour, underline, superscript), the body converts to markdown with
-those marks dropped, in every format including TSV, says `lossy="true"` on its
-element, and stderr carries `BODY_MARKS_DROPPED` naming what went. Issue
-templates colour their headings, so this is usually the flag you want for
-reading stories. Do not write a `lossy="true"` body back to Jira: it would
-drop the colour for good. A body that still cannot be markdown (a merged table
-cell, a layout) comes back as the document either way.
+it is a mark (highlight, underline, superscript), the body converts to markdown
+with those marks dropped, in every format including TSV, says `lossy="true"` on
+its element, and stderr carries `BODY_MARKS_DROPPED` naming what went. Do not
+write a `lossy="true"` body back to Jira: it would drop those marks for good. A
+body that still cannot be markdown (a merged table cell, a layout) comes back
+as the document either way.
 
 ```console
 jr issue get ENG-1 --lossy-body
 # <description format="markdown" lossy="true"><![CDATA[### User Story ...
 # → BODY_MARKS_DROPPED: the description of ENG-1 is markdown without the marks ...
+```
+
+## Coloured text is `{color:#rrggbb}text{color}`, in both directions
+
+Markdown has no colour, so a Cloud body spells one the way Jira's wiki markup
+does: `### {color:#0747a6}User Story{color}` is a level-3 heading in an issue
+template's blue. A read writes it that way, and `--body-format markdown` reads
+it back, so a templated description round-trips through markdown with its
+colours. The colour is `#` and six hex digits, the only form Jira Cloud
+stores: `{color:red}` is refused, not translated, and so is a colour never
+closed or one inside another. The characters as text are `\{color}`. A
+highlight has no spelling and keeps the body a document, as above. On Data
+Center the same characters are the wiki markup itself, sent with the default
+`--body-format text`.
+
+```console
+jr issue create --type Story --summary 'Renewal flow: retries' --body-format markdown \
+  --description '### {color:#0747a6}User Story{color}
+
+As a renewal service, I want retries.'
 ```
 
 ## `text ~` is stemmed, unranked, and silent about stop words

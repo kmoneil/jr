@@ -360,6 +360,7 @@ func TestBodyFormatBuildsTheDocumentItNames(t *testing.T) {
 // span created the comment and then exited 2 rendering the reply. A caller
 // told their comment failed adds it again, which is the duplicate this project
 // exists to avoid — so the echo reports the document rather than refusing it.
+// The fixture's span is highlighted now: since issue 337 a colour converts.
 func TestAWriteEchoNeverFailsRenderingWhatItDid(t *testing.T) {
 	cmd, ok := registry.Lookup("issue.comment.add")
 	if !ok {

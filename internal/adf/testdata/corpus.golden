@@ -97,10 +97,10 @@ b
 !! the document contains superscript or subscript text, which markdown cannot represent
 
 === mark: text colour
-!! the document contains coloured text, which markdown cannot represent
+{color:#ff5630}marked{color}
 
 === mark: background colour
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === mark: link
 [marked](https://example.invalid/x)
@@ -124,10 +124,10 @@ b
 !! the document contains superscript or subscript text, which markdown cannot represent
 
 === marks: strong + text colour
-!! the document contains coloured text, which markdown cannot represent
+{color:#ff5630}**marked**{color}
 
 === marks: strong + background colour
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === marks: strong + link
 [**marked**](https://example.invalid/x)
@@ -148,10 +148,10 @@ b
 !! the document contains superscript or subscript text, which markdown cannot represent
 
 === marks: em + text colour
-!! the document contains coloured text, which markdown cannot represent
+{color:#ff5630}*marked*{color}
 
 === marks: em + background colour
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === marks: em + link
 [*marked*](https://example.invalid/x)
@@ -175,10 +175,10 @@ b
 !! the document contains superscript or subscript text, which markdown cannot represent
 
 === marks: strike + text colour
-!! the document contains coloured text, which markdown cannot represent
+{color:#ff5630}~~marked~~{color}
 
 === marks: strike + background colour
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === marks: strike + link
 [~~marked~~](https://example.invalid/x)
@@ -232,19 +232,19 @@ b
 !! the document contains superscript or subscript text, which markdown cannot represent
 
 === marks: text colour + background colour
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === marks: text colour + link
-!! the document contains coloured text, which markdown cannot represent
+{color:#ff5630}[marked](https://example.invalid/x){color}
 
 === marks: text colour + link with a title
-!! the document contains coloured text, which markdown cannot represent
+{color:#ff5630}[marked](https://example.invalid/x "Docs"){color}
 
 === marks: background colour + link
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === marks: background colour + link with a title
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === marks: link + link with a title
 [marked](https://example.invalid/x)
@@ -545,7 +545,7 @@ client.Do(req)
 !! the document contains underlined text, which markdown cannot represent
 
 === marks: strong + text colour + background colour
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === marks: link + strong + em
 [***marked***](https://example.invalid/x)
@@ -645,28 +645,29 @@ client.Do(req)
 !! the document contains superscript or subscript text, which markdown cannot represent
 
 === heading with text colour
-!! the document contains coloured text, which markdown cannot represent
+### {color:#ff5630}h{color}
 
 === list item with text colour
-!! the document contains coloured text, which markdown cannot represent
+- {color:#ff5630}i{color}
 
 === table cell with text colour
-!! the document contains coloured text, which markdown cannot represent
+| {color:#ff5630}c{color} |
+| --- |
 
 === quote with text colour
-!! the document contains coloured text, which markdown cannot represent
+> {color:#ff5630}q{color}
 
 === heading with background colour
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === list item with background colour
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === table cell with background colour
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === quote with background colour
-!! the document contains coloured text, which markdown cannot represent
+!! the document contains highlighted text, which markdown cannot represent
 
 === heading with link
 ### [h](https://example.invalid/x)

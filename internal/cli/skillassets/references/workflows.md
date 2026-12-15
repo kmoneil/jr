@@ -297,7 +297,13 @@ The same pair seeds a ticket from a template issue: `--raw-field` the
 template's description to a file, then `issue create --description
 "$(cat template.wiki)"`. A scaffold does not miss the trailing newline the
 substitution eats; where bytes must survive exactly, create and then
-`issue edit --description-file`.
+`issue edit --description-file`. On Cloud `--raw-field description` refuses
+(`FIELD_NOT_TEXT`, a document is not text): read the template with
+`--format json`, take `.issue.description.text`, and create with
+`--body-format markdown`, which turns its `{color:#0747a6}...{color}` headings
+back into the template's colours. If `.issue.description.format` is `adf`, the
+template holds something markdown cannot, and the text goes back in with
+`--body-format adf`.
 
 ## Working from a script or CI
 

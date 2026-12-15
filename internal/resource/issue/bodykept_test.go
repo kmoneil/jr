@@ -13,15 +13,21 @@ import (
 	"github.com/kmoneil/jr/internal/site"
 )
 
-// The *-kept-recorded cassettes were recorded on 2026-12-07 from the sandbox,
-// against one issue made for issue 305: a description whose level-3 heading is
-// coloured, as an issue template colours it, one comment with a coloured word,
-// and one worklog whose note is underlined. Markdown can hold none of the
-// three, so each is a body this tool reports as the document or refuses.
+// The *-kept-recorded cassettes were recorded on 2026-12-15 from the sandbox,
+// against one issue made the way issue 305's was: a description whose level-3
+// heading is coloured, as an issue template colours it, over a highlighted
+// word, one comment with a word both coloured and highlighted, and one worklog
+// whose note is underlined. Markdown can hold none of the three, so each is a
+// body this tool reports as the document or refuses.
+//
+// Issue 305's probe held a colour alone. Since issue 337 markdown spells a
+// colour, so a body holding only one converts, and the highlight is what keeps
+// these bodies documents. The colour stays beside it so --lossy-body has one
+// mark to keep and one to drop.
 const (
-	keptKey     = "AGL-21"
-	keptComment = "10537"
-	keptWorklog = "10061"
+	keptKey     = "AGL-29"
+	keptComment = "10570"
+	keptWorklog = "10094"
 )
 
 // runKeptGet runs `issue get` against the recording with the given flags, and
@@ -96,8 +102,8 @@ func TestAColouredHeadingNoLongerCostsTheRecord(t *testing.T) {
 	for _, want := range []string{
 		"the description of " + keptKey,
 		"comment " + keptComment + " on " + keptKey,
-		"coloured text",
-		"doc &gt; heading &gt; text",
+		"highlighted text",
+		"doc &gt; paragraph &gt; text",
 	} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("the warnings do not say %q:\n%s", want, stderr)
@@ -215,7 +221,7 @@ func assertRefusedFor(t *testing.T, got keptStream, remedy string) {
 	if !strings.Contains(e.Remedy, remedy) {
 		t.Errorf("the remedy does not say %q: %q", remedy, e.Remedy)
 	}
-	if strings.Contains(got.stdout, `"textColor"`) || strings.Contains(got.stdout, `"underline"`) {
+	if strings.Contains(got.stdout, `"backgroundColor"`) || strings.Contains(got.stdout, `"underline"`) {
 		t.Errorf("the document reached stdout anyway:\n%s", got.stdout)
 	}
 }
@@ -243,8 +249,9 @@ func TestATSVColumnStillRefusesADocument(t *testing.T) {
 // there as the document and the warning names it.
 //
 // list-thread-kept.cloud.json is list-kept-recorded.cloud.json with the
-// colour taken off the description's heading, so the comment is the only body
-// markdown cannot hold and the description column cannot be what refuses.
+// highlight taken off the description's body, so the comment is the only body
+// markdown cannot hold and the description column cannot be what refuses. The
+// heading keeps its colour, which markdown holds.
 func TestATSVListCountsAThreadItDoesNotWrite(t *testing.T) {
 	const recordedDescription = `[{"id":"description","key":"description",` +
 		`"name":"Description","custom":false,"clauseNames":["description"],` +
