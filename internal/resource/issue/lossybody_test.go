@@ -14,21 +14,24 @@ import (
 
 // Issue 315. Since 305 a body markdown cannot hold comes back as the document,
 // which keeps the record and hands the caller a JSON tree to walk. An issue
-// template that colours its headings does that to every story it makes: the
+// template that colours its headings did that to every story it made: the
 // one that raised this was sixty-eight kilobytes of document three coloured
-// headings away from fifteen of markdown. --lossy-body trades the colour for
-// a body that can be read, and says where it made the trade.
+// headings away from fifteen of markdown. --lossy-body trades a mark markdown
+// cannot hold for a body that can be read, and says where it made the trade.
+// Since issue 337 the colour itself is written, and only marks with no
+// spelling at all are traded.
 //
-// The probe issue behind the *-kept-recorded cassettes holds exactly that
-// trade: a coloured heading, a coloured word in a comment, and an underlined
-// worklog note. list-kept-recorded is the same issue through `issue list
-// --field description --with-comments`, recorded on 2026-12-14.
+// The probe issue behind the *-kept-recorded cassettes holds both kinds: a
+// coloured heading over a highlighted word, a word in a comment both coloured
+// and highlighted, and an underlined worklog note. list-kept-recorded is the
+// same issue through `issue list --field description --with-comments`.
 
 func setLossy(f registry.Flags) { f.SetBool("lossy-body", true) }
 
 // TestLossyBodyReadsAColouredHeadingAsMarkdown is the issue's own case: the
 // templated description, and the comment beside it, as markdown with the
-// colour gone, each marked lossy and each named on stderr with what it lost.
+// highlight gone and the colour kept, each marked lossy and each named on
+// stderr with what it lost, which is never the colour.
 func TestLossyBodyReadsAColouredHeadingAsMarkdown(t *testing.T) {
 	doc, stderr, err := runKeptGet(t, setLossy)
 	if err != nil {
@@ -39,14 +42,15 @@ func TestLossyBodyReadsAColouredHeadingAsMarkdown(t *testing.T) {
 	if !ok {
 		t.Fatal("the record carries no description")
 	}
-	assertLossyMarkdown(t, "description", description, "### User Story\n\nbody")
+	assertLossyMarkdown(t, "description", description,
+		"### {color:#0747a6}User Story{color}\n\nbody")
 
 	comments, ok := doc.Record.ChildNamed("comments")
 	if !ok || len(comments.Children) != 1 {
 		t.Fatal("the record lost its comment")
 	}
 	body, _ := comments.Children[0].ChildNamed("body")
-	assertLossyMarkdown(t, "comment", body, "plain then red")
+	assertLossyMarkdown(t, "comment", body, "plain then {color:#ff5630}red{color}")
 
 	if strings.Contains(stderr, issue.BodyKeptCode) {
 		t.Errorf("a body --lossy-body converted was also said to be kept:\n%s", stderr)
@@ -58,12 +62,15 @@ func TestLossyBodyReadsAColouredHeadingAsMarkdown(t *testing.T) {
 	for _, want := range []string{
 		"the description of " + keptKey,
 		"comment " + keptComment + " on " + keptKey,
-		"textColor x1",
-		"doc &gt; heading &gt; text",
+		"backgroundColor x1",
+		"doc &gt; paragraph &gt; text",
 	} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("the warnings do not say %q:\n%s", want, stderr)
 		}
+	}
+	if strings.Contains(stderr, "textColor") {
+		t.Errorf("a colour markdown can write was reported dropped:\n%s", stderr)
 	}
 }
 
@@ -121,7 +128,7 @@ func TestLossyBodyReachesATSVColumn(t *testing.T) {
 	if got.err != nil {
 		t.Fatalf("comment list --lossy-body under TSV: %v", got.err)
 	}
-	if !strings.Contains(got.stdout, "plain then red") {
+	if !strings.Contains(got.stdout, "plain then {color:#ff5630}red{color}") {
 		t.Errorf("the comment is not in its column:\n%s", got.stdout)
 	}
 	if !strings.Contains(got.stderr, "comment "+keptComment+" on "+keptKey) {
@@ -172,7 +179,7 @@ func TestLossyBodyOnAListRow(t *testing.T) {
 	if got.err != nil {
 		t.Fatalf("list --lossy-body under TSV: %v", got.err)
 	}
-	if !strings.Contains(got.stdout, `### User Story\n\nbody`) {
+	if !strings.Contains(got.stdout, `### {color:#0747a6}User Story{color}\n\nbody`) {
 		t.Errorf("the description is not in its column as markdown:\n%s", got.stdout)
 	}
 	// One warning, for the description. The comment's body is not in a TSV

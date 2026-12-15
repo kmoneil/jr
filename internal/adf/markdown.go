@@ -18,8 +18,8 @@ import (
 //
 // The conversion is lossless or it is refused. Every node this function emits
 // carries everything the ADF node held; a node that markdown cannot hold in
-// full — a coloured span, a two-column layout, a table cell spanning three
-// columns — is an error naming the construct, never a best effort that reads
+// full (an underlined span, a two-column layout, a table cell spanning three
+// columns) is an error naming the construct, never a best effort that reads
 // like the real thing. The caller keeps `--raw-body`, which emits the document
 // exactly as Jira sent it, so refusing costs a flag and never the content.
 //
@@ -28,6 +28,9 @@ import (
 // `jira-media:`, `jira-status:`, `jira-date:` — and a panel becomes the alert
 // syntax GitHub introduced. One rule with four cases is easier to rely on than
 // three plus an exception, which is why a date is a link and not bare text.
+// Coloured text is the exception the rule does not cover, because a colour
+// sits around a link as often as on plain text and a link cannot hold one: it
+// is written as Jira's wiki markup writes it, {color:#0747a6}text{color}.
 // They are part of the output contract — see docs/output-contract.md.
 //
 // Presentation is not content. A panel's colour, an image's layout and width,
@@ -709,7 +712,12 @@ func trimEdgeBreaks(nodes []Node) []Node {
 // order produce the same markdown - Jira's order is an artefact of how the
 // text was typed. code is not here: it is innermost and verbatim, so it is
 // applied at the leaf.
-var spanMarks = []string{"link", "strong", "em", "strike"}
+//
+// A colour is outermost because its braces are not delimiters the emphasis
+// inside it has to flank: `a{color:#0747a6}**b**{color}` reads back as it was
+// written, where `a**{color:#0747a6}b{color}**` cannot open, since a run
+// between a word character and a brace is not left-flanking.
+var spanMarks = []string{"textColor", "link", "strong", "em", "strike"}
 
 // renderInline writes a run of inline nodes, grouping neighbours that share a
 // mark into one span.
@@ -873,10 +881,11 @@ func wrapSpan(nodes []Node, j int, mark Mark, applied []Mark,
 	// so is what a reader sees; only the extent of the mark moves, by exactly
 	// the whitespace nobody can see it on.
 	lead, core, trail := splitEdgeSpace(inner)
-	if mark.Type == "link" {
-		// A link's brackets are not flanking-sensitive, and its text may be
-		// whitespace and still be a link. Moving it out would drop the link
-		// entirely.
+	if mark.Type == "link" || mark.Type == "textColor" {
+		// A link's brackets and a colour's braces are not flanking-sensitive,
+		// and the text inside either may be whitespace and still carry the
+		// mark. Moving it out would drop the mark from those characters, or
+		// drop the span entirely.
 		lead, core, trail = "", inner, ""
 	}
 	if core == "" {
@@ -984,8 +993,8 @@ func delimiters(
 	skip int, relaxed bool, where string,
 ) (open, closing string, err error) {
 	if skip > 0 && m.Type != "strong" && m.Type != "em" {
-		// A strike is `~~` and a link is brackets. Neither has a second
-		// spelling to ask for.
+		// A strike is `~~`, a link is brackets and a colour is braces. None
+		// has a second spelling to ask for.
 		return "", "", &noSpelling{where: where}
 	}
 	switch m.Type {
@@ -995,6 +1004,8 @@ func delimiters(
 		return "~~", "~~", nil
 	case "link":
 		return linkDelimiters(m, where)
+	case "textColor":
+		return colourDelimiters(m, where)
 	}
 	return "", "", unrepresentable(where, "a %q mark", m.Type)
 }
@@ -1069,6 +1080,19 @@ func linkDelimiters(m Mark, where string) (open, closing string, err error) {
 		target += ` "` + escapeTitle(title) + `"`
 	}
 	return "[", "](" + target + ")", nil
+}
+
+// colourDelimiters returns the braces around coloured text.
+//
+// A colour FromMarkdown would refuse is refused here too, so the document is
+// reported as itself rather than as markdown that cannot be read back. Jira
+// Cloud stores no other form today; this is for the day it does.
+func colourDelimiters(m Mark, where string) (open, closing string, err error) {
+	colour, ok := attrString(m.Attrs, "color")
+	if !ok || !isHexColour(colour) {
+		return "", "", unrepresentable(where, "the colour %q", colour)
+	}
+	return colourOpen + colour + "}", colourClose, nil
 }
 
 // blankLineInside reports a line of s that is empty or all whitespace, ignoring
@@ -1463,7 +1487,8 @@ func after(rest []Node, applied []Mark) (rune, bool) {
 	if size == 0 {
 		return 0, false
 	}
-	if written := escapeText(string(first), false); written[0] == '\\' {
+	if written := escapeText(string(first), false); written[0] == '\\' ||
+		isColourToken(rest[0].Text) {
 		// It goes out escaped, so the character against the delimiter is the
 		// backslash. Mid-line by construction: a span's delimiter precedes it,
 		// which is why lineStart is false and why the line-start-only escapes
@@ -1534,6 +1559,8 @@ func opensWith(n Node, applied []Mark) rune {
 				continue
 			}
 			switch name {
+			case "textColor":
+				return '{'
 			case "link":
 				return '['
 			case "strong", "em":
@@ -1560,14 +1587,16 @@ func leaf(n Node, lineStart bool, where string) (string, error) {
 		switch m.Type {
 		case "code":
 			code = true
-		case "strike", "em", "strong", "link":
+		case "strike", "em", "strong", "link", "textColor":
 			// Written as a span by renderInline.
 		case "underline":
 			return "", unrepresentable(where, "underlined text")
 		case "subsup":
 			return "", unrepresentable(where, "superscript or subscript text")
-		case "textColor", "backgroundColor":
-			return "", unrepresentable(where, "coloured text")
+		case "backgroundColor":
+			// Wiki markup, whose spelling a colour borrows, has no highlight,
+			// so there is no spelling to borrow for this one.
+			return "", unrepresentable(where, "highlighted text")
 		case "alignment", "indentation":
 			return "", unrepresentable(where, "aligned or indented text")
 		case "annotation":
@@ -1867,29 +1896,8 @@ func escapeText(s string, lineStart bool) string {
 	runes := []rune(s)
 	atLineStart := lineStart
 	for i, r := range runes {
-		switch r {
-		// A pipe is not escaped here. It only closes anything inside a table,
-		// where the cell escapes it — and escaping it everywhere would put a
-		// backslash into every JQL string a description quotes.
-		case '\\', '`', '*', '[', ']', '<', '>', '~', '!', '&':
+		if needsEscape(runes, i, atLineStart, lineStart) {
 			b.WriteByte('\\')
-		case '_':
-			if !intraword(runes, i) {
-				b.WriteByte('\\')
-			}
-		case '#', '+', '-', '=', '|':
-			// Only meaningful where a block can begin. Mid-line they are text —
-			// except the pipe, which starts a table row given a delimiter under
-			// it, and a hard break can put one under it.
-			if atLineStart {
-				b.WriteByte('\\')
-			}
-		case '.', ')':
-			// An ordered-list marker: a run of digits at the start of a line
-			// followed by one of these.
-			if startsOrderedList(runes, i, lineStart) {
-				b.WriteByte('\\')
-			}
 		}
 		b.WriteRune(r)
 		// A line start survives the whitespace in front of it. The read side
@@ -1903,6 +1911,42 @@ func escapeText(s string, lineStart bool) string {
 		atLineStart = r == '\n' || (atLineStart && unicode.IsSpace(r))
 	}
 	return b.String()
+}
+
+// needsEscape reports whether the rune at i would start a construct where it
+// sits. atLineStart says a block can begin here; lineStart says the text began
+// a line, which is what an ordered-list marker is judged against.
+//
+// It is the whole of escapeText's decision, and it is a function of its own so
+// each character's rule is one line that returns: written inline, every rule
+// was an `if` inside a `case` inside the loop, and the brace was the one that
+// took the loop over the complexity limit.
+func needsEscape(runes []rune, i int, atLineStart, lineStart bool) bool {
+	switch runes[i] {
+	// A pipe is not escaped here. It only closes anything inside a table,
+	// where the cell escapes it, and escaping it everywhere would put a
+	// backslash into every JQL string a description quotes.
+	case '\\', '`', '*', '[', ']', '<', '>', '~', '!', '&':
+		return true
+	case '{':
+		// Only where it begins {color: or {color}, which FromMarkdown reads
+		// as a colour everywhere outside a code span. Every other brace is
+		// text, and escaping it everywhere would put a backslash into every
+		// JSON sample a description quotes.
+		return isColourToken(string(runes[i:min(i+len(colourOpen), len(runes))]))
+	case '_':
+		return !intraword(runes, i)
+	case '#', '+', '-', '=', '|':
+		// Only meaningful where a block can begin. Mid-line they are text,
+		// except the pipe, which starts a table row given a delimiter under
+		// it, and a hard break can put one under it.
+		return atLineStart
+	case '.', ')':
+		// An ordered-list marker: a run of digits at the start of a line
+		// followed by one of these.
+		return startsOrderedList(runes, i, lineStart)
+	}
+	return false
 }
 
 // intraword reports whether the rune at i sits between two characters that are

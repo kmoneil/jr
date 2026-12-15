@@ -627,6 +627,23 @@ miss; where the bytes must survive exactly, create first and then
 `jr issue edit <key> --description-file template.wiki`, the byte-exact
 write.
 
+On Cloud a description is a document rather than text, so `--raw-field`
+refuses it with `FIELD_NOT_TEXT`. Read it as markdown instead, and write it
+back as markdown. A template's coloured headings come through as
+`{color:#0747a6}User Story{color}`, which `--body-format markdown` turns back
+into the same colour:
+
+```console
+$ jr issue get ENG-1 --format json | jq -r .issue.description.text > template.md
+$ jr issue create --type Story --summary 'Renewal flow: retries' \
+    --description "$(cat template.md)" --body-format markdown
+```
+
+Check `.issue.description.format` first. A template holding something
+markdown cannot (a highlight, an underline, a merged table cell) comes back as
+the document, with `format` `adf`, and goes back in with `--body-format adf`
+instead.
+
 ### Making a retry safe
 
 A `create` that gets a 503 may or may not have created the issue. `jr` never

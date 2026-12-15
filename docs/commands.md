@@ -1024,7 +1024,7 @@ jr issue activity --since -1d --kind transition --format json
 | `--changed-field` | `string` | — | only events about this field, by the name the changelog records or by its id; repeat for several; a comment and a worklog move no field and so never match (repeatable) |
 | `--not-changed-field` | `string` | — | drop events about this field, e.g. Rank on a groomed backlog; a comment and a worklog move no field and so are never dropped; wins over --changed-field (repeatable) |
 | `--raw-body` | `bool` | — | emit a Cloud body as the Atlassian Document Format document Jira sent it as, rather than converting it to markdown |
-| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (colour, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
+| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (highlight, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
 | `--no-body` | `bool` | — | drop comment and worklog text from the feed, keeping the events themselves; the body is the only unbounded column and is pure cost when the question is what was touched and when |
 | `--body-chars` | `int` | — | cut each comment and worklog body to its first N characters, marking a cut body with its whole length; between the whole text and --no-body |
 | `--all-projects` | `bool` | — | search every project the credential can see, ignoring the context's; --since still bounds the sweep in time |
@@ -1556,8 +1556,10 @@ it is not.
 
 --body-format markdown parses it instead. A construct the subset cannot hold is
 refused by name rather than approximated, and a single newline joins its lines,
-which is what markdown means by one. --body-format adf takes a document as
-JSON. Both are Cloud only, because Data Center stores wiki markup.
+which is what markdown means by one. Coloured text is
+{color:#0747a6}text{color}, as Jira's wiki markup writes it. --body-format adf
+takes a document as JSON. Both are Cloud only, because Data Center stores wiki
+markup.
 
 --if-unchanged refuses the comment if the issue changed since you read it,
 exactly as on issue edit. A comment moves the issue's updated as an edit does,
@@ -1687,7 +1689,7 @@ jr issue comment list ENG-101 --lossy-body
 | --- | --- | --- | --- |
 | `--page-size` | `int` | — | results per HTTP request, 1 to 100; transport tuning only |
 | `--raw-body` | `bool` | — | emit a Cloud body as the Atlassian Document Format document Jira sent it as, rather than converting it to markdown |
-| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (colour, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
+| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (highlight, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
 | `--limit` | `string` | `50` | maximum results, or "all" to exhaust the result set |
 | `--tz` | `string` | — | timezone timestamps are written in: utc\|account\|local\|<IANA name>. Values keep their offset, so each is still RFC 3339. Default utc, or JIRA_TZ, or the context's |
 
@@ -1710,7 +1712,7 @@ a document, so the default TSV refuses such a body by name. --raw-body emits
 every body as the document. The format attribute says which you have.
 
 --lossy-body converts a body whose only obstacle is a mark markdown cannot
-hold (colour, underline, sub- and superscript, an inline comment's highlight)
+hold (a highlight, underline, sub- and superscript, an inline comment's anchor)
 by dropping those marks, in every format, TSV included. A body it dropped
 something from says lossy="true" and gets a BODY_MARKS_DROPPED warning naming
 the marks; one it still cannot convert is treated as it is without the flag.
@@ -1786,9 +1788,11 @@ document structure the API requires, because containing text is exact where
 interpreting it is not.
 
 --body-format markdown converts it instead, refusing by name anything the
-subset cannot hold rather than approximating it. --body-format adf takes an
-Atlassian Document Format document as JSON and sends it as given. Both are
-Cloud only: Data Center stores wiki markup, and there is no converter to it.
+subset cannot hold rather than approximating it. Coloured text is
+{color:#0747a6}text{color}, as Jira's wiki markup writes it, with the colour
+as # and six hex digits. --body-format adf takes an Atlassian Document Format
+document as JSON and sends it as given. Both are Cloud only: Data Center
+stores wiki markup, and there is no converter to it.
 
 --field sets anything the flags above do not name, by field id or by field
 name: --field customfield_10140=5 or --field 'Story Points=5'. The value is
@@ -2006,7 +2010,7 @@ jr issue get ENG-101 --url
 | `--field` | `string` | — | extra field to include, by id or name, e.g. customfield_10042 or 'Story Points'; added to the default set and to the context's, repeat for several; a subresource such as comment or worklog is refused, naming the command that reads it (repeatable) |
 | `--no-context-fields` | `bool` | — | ignore the field set stored in the context, and ask only for the fields named by --field |
 | `--raw-body` | `bool` | — | emit a Cloud body as the Atlassian Document Format document Jira sent it as, rather than converting it to markdown |
-| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (colour, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
+| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (highlight, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
 | `--raw-field` | `string` | — | write one field's stored bytes to stdout with no document around them; by id or name, and only a field whose value is text |
 | `--url` | `bool` | — | include the browse URL, built from the site's own base URL; a bare URL, which most terminals make clickable |
 | `--age` | `bool` | — | include an age column: how long since the issue was last updated, coarsely, e.g. 3 hours or 14 days |
@@ -2025,15 +2029,17 @@ versions — the fields worth fetching one issue at a time.
 
 Data Center serves wiki markup, which is carried through unchanged. Cloud
 serves an Atlassian Document Format object, which is converted to markdown
-losslessly or not at all. A description holding something markdown cannot
-represent, such as coloured text, comes back as the document Jira sent, with
+losslessly or not at all. Coloured text is written as Jira's wiki markup
+writes it, {color:#0747a6}text{color}, which --body-format markdown reads
+back. A description holding something markdown cannot represent, such as
+highlighted text, comes back as the document Jira sent, with
 format="adf" and a BODY_KEPT_AS_ADF warning naming the construct; it is never
 approximated. --raw-body emits every body as the document. The format
 attribute says which you have.
 
 --lossy-body is the approximation, asked for by name: a body whose only
-obstacle is a mark markdown cannot hold, such as an issue template's coloured
-headings, converts with those marks dropped. It says lossy="true" on the body
+obstacle is a mark markdown cannot hold, such as a highlight or an underline,
+converts with those marks dropped. It says lossy="true" on the body
 and BODY_MARKS_DROPPED on stderr, naming the marks, so a caller about to write
 the body back knows it is not a copy. A body that still cannot be markdown
 comes back as the document, as it does without the flag.
@@ -2318,7 +2324,7 @@ jr issue list --changed-by currentUser --changed-after -1w
 | `--url` | `bool` | — | include the browse URL, built from the site's own base URL; a bare URL, which most terminals make clickable |
 | `--age` | `bool` | — | include an age column: how long since the issue was last updated, coarsely, e.g. 3 hours or 14 days |
 | `--precondition` | `bool` | — | include a precondition token per row, to pass to --if-unchanged on a later write; the same value jr issue get always reports |
-| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (colour, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
+| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (highlight, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
 | `--with-comments` | `bool` | — | include each issue's comment thread, in the request the page already costs; what arrives differs by deployment, so read the count and start-at a row reports rather than assuming you have the whole conversation |
 | `--all-projects` | `bool` | — | search every project the credential can see, ignoring the context's; required to exhaust an unfiltered query |
 | `--page-size` | `int` | — | results per HTTP request, 1 to 100; transport tuning only |
@@ -2780,7 +2786,7 @@ jr issue worklog list ENG-101 --format json --limit all
 | --- | --- | --- | --- |
 | `--page-size` | `int` | — | results per HTTP request, 1 to 100; transport tuning only |
 | `--raw-body` | `bool` | — | emit a Cloud body as the Atlassian Document Format document Jira sent it as, rather than converting it to markdown |
-| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (colour, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
+| `--lossy-body` | `bool` | — | convert a Cloud body to markdown with the marks markdown cannot hold (highlight, underline, and the like) dropped, said with lossy="true" and a warning, rather than reporting the document |
 | `--limit` | `string` | `50` | maximum results, or "all" to exhaust the result set |
 | `--tz` | `string` | — | timezone timestamps are written in: utc\|account\|local\|<IANA name>. Values keep their offset, so each is still RFC 3339. Default utc, or JIRA_TZ, or the context's |
 

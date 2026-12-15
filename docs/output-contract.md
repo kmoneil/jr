@@ -804,7 +804,7 @@ about the answer cannot be read off the answer itself.
 | `DATE_ROUNDED`     | `issue list`, from a date flag given an RFC 3339 instant | JQL bounds a date to a minute of the account's clock, so the instant was moved outward to one: down for an `-after` flag, up for a `-before`. It names the instant typed, the literal sent, the zone, the instant that literal is, and how far it moved. The query still runs and still exits 0. |
 | `AMBIGUOUS_WIKI_MARKUP` | any write carrying a body, on Data Center only | A construct in the body has more than one reading, so how it renders cannot be predicted here. The write still happens and the exit stays 0: nothing is known to be wrong. Never emitted on Cloud, where a body becomes an ADF document and a brace is a brace. |
 | `BODY_KEPT_AS_ADF` | any read or write echo carrying a Cloud body, without `--raw-body` | One body holds something markdown cannot represent, so it is reported as the document Jira sent, with `format="adf"`, rather than refusing the record. One warning per body written, naming it (`the description of ENG-1`, `comment 10023 on ENG-1`, `the note on worklog 10050 of ENG-1`), the construct, and where in the document it sits. A body the command decoded and did not write is not warned about. Still exits 0. See [ADF converted to markdown](#adf-converted-to-markdown). |
-| `BODY_MARKS_DROPPED` | a read carrying a Cloud body, with `--lossy-body` | The body is markdown with marks markdown cannot hold dropped, and says `lossy="true"`. One warning per body written, naming it as `BODY_KEPT_AS_ADF` does, the marks by their ADF type with how many of each (`textColor x3, underline x1`), and where the first sat. The only place a TSV collection says it, since a column has no attribute. Still exits 0. See [A lossy body, asked for by name](#a-lossy-body-asked-for-by-name). |
+| `BODY_MARKS_DROPPED` | a read carrying a Cloud body, with `--lossy-body` | The body is markdown with marks markdown cannot hold dropped, and says `lossy="true"`. One warning per body written, naming it as `BODY_KEPT_AS_ADF` does, the marks by their ADF type with how many of each (`backgroundColor x3, underline x1`), and where the first sat. The only place a TSV collection says it, since a column has no attribute. Still exits 0. See [A lossy body, asked for by name](#a-lossy-body-asked-for-by-name). |
 | `CONTEXT_NOT_CREATED` | `auth login` | The credential was stored and no context was made for the site, because the name it would have had belongs to another site's context. It names that context and its site, and the two ways out: `--context-name` on a login, or `context create`. Still exits 0, and the result carries no `context` attribute. |
 | `REQUESTS_SPENT` | any command run with `--max-requests` that reached Jira | How many requests the run spent of the budget, retries included, as `N of M requests spent, retries included`, so a figure from `--explain-cost` can be checked against what happened. Written after the result, at exit 0 or 3, and never by a run without `--max-requests`. See [`--explain-cost`](#--explain-cost-answers-with-what-the-run-would-spend). |
 
@@ -1136,7 +1136,7 @@ Cloud stores a body as an Atlassian Document Format document. It is reported as
 markdown, and **the conversion is lossless or it does not happen**. Nothing is
 approximated, and nothing is dropped to make a document fit.
 
-A document holding something markdown cannot represent, a coloured span, an
+A document holding something markdown cannot represent, a highlighted span, an
 underline, a layout, is reported as the document exactly as Jira sent it, with
 `format="adf"` on the body, and a `BODY_KEPT_AS_ADF` warning on stderr names the
 body, the construct and where in the document it sits. The rest of the record,
@@ -1165,7 +1165,6 @@ markdown has no spelling for converts with those marks dropped:
 
 | Mark (ADF type)            | What is lost                                       |
 | -------------------------- | -------------------------------------------------- |
-| `textColor`                | the colour of the text                             |
 | `backgroundColor`          | the highlight behind it                            |
 | `underline`                | the underline                                      |
 | `subsup`                   | that it was raised or lowered                      |
@@ -1173,10 +1172,12 @@ markdown has no spelling for converts with those marks dropped:
 | `border`                   | the border around it                               |
 | `alignment`, `indentation` | the same, on text, where Jira's editor never puts them |
 
-The characters the marks sat on are all kept. An issue template that colours
-its headings makes every story it produces a body markdown cannot hold, so
-without the flag each comes back as the document; issue 315's was 68 KB of
-document three coloured headings away from 15 KB of markdown.
+The characters the marks sat on are all kept. A colour is not in the table:
+it has a spelling of its own (see below), and a mark markdown can write is
+never dropped, flag or no flag. The flag was built for an issue template that
+coloured its headings, issue 315's 68 KB of document three coloured headings
+away from 15 KB of markdown, and since issue 337 such a story converts without
+it.
 
 A body something was dropped from says so on its element and on stderr:
 
@@ -1189,9 +1190,9 @@ body]]></description>
 `lossy` is absent from a body nothing was dropped from, so its absence means
 the markdown holds everything the document did, with the flag or without. It
 is what a caller about to write a body back checks: a lossy body written back
-loses the colour for good. `BODY_MARKS_DROPPED` on stderr names each such body,
-the marks and how many, and where the first sat, and is the only place a TSV
-collection says it.
+loses the highlight or the underline for good. `BODY_MARKS_DROPPED` on stderr
+names each such body, the marks and how many, and where the first sat, and is
+the only place a TSV collection says it.
 
 Only those marks are dropped. A mark this tool does not know may carry an
 address the way a link does, and a merged cell, a layout or a macro is content
@@ -1221,6 +1222,32 @@ consumer can recognise it:
 | `date`    | `[2026-08-06](jira-date:1785974400000)`                        |
 | `panel`   | `> [!WARNING]`: GitHub alert syntax, with ADF's own panel type |
 
+Coloured text is the one construct written with something other than a link.
+It is spelled the way Jira's own wiki markup spells it:
+
+| ADF         | Markdown                                |
+| ----------- | --------------------------------------- |
+| `textColor` | `{color:#0747a6}User Story{color}`      |
+
+A link-shaped spelling was ruled out because a colour sits around a link as
+often as on plain text, and CommonMark forbids a link inside a link. The wiki's
+spelling also means a template reads the same on both deployments: Data Center
+stores the same characters as wiki markup. The colour is a hash and six hex
+digits, in the case Jira stored it, which is the only form Jira Cloud stores:
+`red`, `#fff` and `#0747a6ff` are each refused with a 400 that names nothing
+(measured 2026-12-15). The braces sit outside every other span on the same
+text, `{color:#0747a6}**bold**{color}`, and whitespace inside them stays
+inside, because braces have no flanking rules and Jira keeps a colour on a
+space. A colour on text spanning a line break is written as a span either side
+of it. Text holding the characters `{color:` or `{color}` is written with the
+brace escaped, `\{color}`, so it reads back as text; no other brace is escaped,
+so a JSON sample in a description is unchanged. A colour in any other form
+than six hex digits is not written; the body is reported as the document.
+
+A highlight, `backgroundColor`, has no spelling: wiki markup, whose spelling a
+colour borrows, has none to borrow. It is refused as before, and is what
+`--lossy-body` drops.
+
 A `media` node that carries a URL rather than an id, an external or linked
 image, keeps that URL instead. An `inlineCard`, `blockCard`, or `embedCard`
 becomes the bare URL it points at. An `emoji` becomes the character it stands
@@ -1249,7 +1276,7 @@ asymmetry is the point: those cells hold content somebody wrote, GFM has nowhere
 to put them, and writing the table without them is the silent truncation this
 contract exists to prevent.
 
-Everything else is refused by name. That includes underlined, coloured,
+Everything else is refused by name. That includes underlined, highlighted,
 superscript, subscript, aligned, indented, and annotated text; collapsible
 sections; multi-column layouts; decision lists; macros and extensions; custom
 panels, whose colour is content; table cells that span rows or columns, hold
@@ -2665,10 +2692,21 @@ so both are refused with `BODY_FORMAT_UNSUPPORTED` rather than approximated.
 
 Under `markdown` the subset is CommonMark's block and inline structure minus
 what ADF has no node for, plus GFM tables, task lists, and strikethrough, plus
-the `jira-` link schemes above, so a body read out of Jira goes back in as the
-document it came from. A single newline inside a paragraph joins its lines,
-because that is what markdown means by one; a trailing backslash is a hard
-break.
+the `jira-` link schemes and the `{color:#0747a6}text{color}` colour above, so
+a body read out of Jira goes back in as the document it came from. A single
+newline inside a paragraph joins its lines, because that is what markdown
+means by one; a trailing backslash is a hard break.
+
+Either colour token outside a code span is the construct, never text, so a
+typo in one is refused rather than sent as its characters: a colour that is
+not a hash and six hex digits (`{color:red}` included, since which hex a name
+means is a guess), an opener with no closing brace, a colour never closed, a
+`{color}` that closes nothing, a colour around nothing, and a colour inside a
+colour. The last is refused because Jira keeps one colour on a character:
+given two it answers 204 and silently keeps the first. `\{color}` writes the
+characters. Before this spelling existed both `{color:...}` and
+`<span style="color:...">` reached Jira as their characters at exit 0 (issue
+337); the second still does, as raw HTML is text here.
 
 ### A raw query is checked before it runs
 
@@ -2713,14 +2751,15 @@ with the asterisks still in it, which is the failure mode this replaced.
 Anything else exits 2 with `MARKDOWN_UNSUPPORTED`, naming the construct **and
 the line it is on**: setext headings, indented code blocks, unclosed fences,
 lazily continued blockquotes, aligned table columns, an image beside other
-text, emphasis around an image or a mention, and a link with no address.
+text, emphasis or a colour around an image or a mention, a link with no
+address, and the malformed colours above.
 Where CommonMark and this parser would read the same text differently, it
 refuses rather than choosing.
 
 Some refusals are Jira's content model rather than markdown's, established by
-posting each combination to a real site: `em`, `strong`, or `strike` on inline
-code, and a blockquote, panel, table, rule, heading, or task list nested where
-Jira will not store one. Jira's own answer to those is `INVALID_INPUT; comment:
+posting each combination to a real site: `em`, `strong`, `strike`, or a colour
+on inline code, and a blockquote, panel, table, rule, heading, or task list
+nested where Jira will not store one. Jira's own answer to those is `INVALID_INPUT; comment:
 INVALID_INPUT`, which names neither the node nor where it was.
 
 **A link on inline code is accepted**, because Jira stores it. `code` takes no

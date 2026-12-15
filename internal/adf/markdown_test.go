@@ -388,9 +388,9 @@ func TestUnrepresentableIsRefusedByName(t *testing.T) {
 		adf:  para(`{"type":"text","text":"x","marks":[{"type":"underline"}]}`),
 		says: "underlined",
 	}, {
-		name: "coloured text",
-		adf:  para(`{"type":"text","text":"x","marks":[{"type":"textColor","attrs":{"color":"#ff0000"}}]}`),
-		says: "coloured",
+		name: "highlighted text",
+		adf:  para(`{"type":"text","text":"x","marks":[{"type":"backgroundColor","attrs":{"color":"#fedec8"}}]}`),
+		says: "highlighted",
 	}, {
 		name: "superscript",
 		adf:  para(`{"type":"text","text":"x","marks":[{"type":"subsup","attrs":{"type":"sup"}}]}`),

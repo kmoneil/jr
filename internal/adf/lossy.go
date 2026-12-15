@@ -14,10 +14,12 @@ import (
 // know is not in it, because a mark nobody here has read cannot be called
 // presentation: it may carry an address the way a link does, so it is refused
 // with or without the caller's leave, and the body comes back as the document.
+//
+// textColor left it when markdown gained a spelling for it (issue 337): a mark
+// that can be written is never dropped, even by the caller's leave.
 var markdownless = map[string]bool{
 	"underline":       true,
 	"subsup":          true,
-	"textColor":       true,
 	"backgroundColor": true,
 	"alignment":       true,
 	"indentation":     true,
@@ -27,8 +29,8 @@ var markdownless = map[string]bool{
 
 // Dropped is what ToLossyMarkdown left out of a document.
 type Dropped struct {
-	// Marks counts the dropped marks by their ADF type: textColor, underline,
-	// and the rest of markdownless.
+	// Marks counts the dropped marks by their ADF type: underline,
+	// backgroundColor, and the rest of markdownless.
 	Marks map[string]int
 	// First is where the first dropped mark sat, written the way a refusal's
 	// detail writes a place: doc > heading > text.
@@ -41,7 +43,7 @@ type Dropped struct {
 func (d Dropped) Any() bool { return len(d.Marks) > 0 }
 
 // Summary names the dropped marks with how many of each, in name order, so
-// two runs over one document say it in the same words: "textColor x3,
+// two runs over one document say it in the same words: "backgroundColor x3,
 // underline x1".
 func (d Dropped) Summary() string {
 	parts := make([]string, 0, len(d.Marks))
@@ -56,11 +58,13 @@ func (d Dropped) Summary() string {
 //
 // It is the one exception to ToMarkdown's rule that a conversion is lossless or
 // refused, and it exists only because a caller asked for it (issue 315). An
-// issue template that colours its headings makes every story it produces a
-// document markdown cannot hold, so each comes back as the document, and the
-// person who wanted to read one walks the ADF by hand. Measured on the story
+// issue template that colours its headings made every story it produced a
+// document markdown could not hold, so each came back as the document, and the
+// person who wanted to read one walked the ADF by hand. Measured on the story
 // that raised it, sixty-eight kilobytes of document were three coloured
-// headings away from fifteen kilobytes of markdown.
+// headings away from fifteen kilobytes of markdown. Colour has a spelling of
+// its own since issue 337, so that story now converts without this; an
+// underline or a highlight still needs it.
 //
 // Only marks are dropped, and only from text, which is where leaf refuses them.
 // The characters they sat on are all still there. Everything else markdown

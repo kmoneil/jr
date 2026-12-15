@@ -165,8 +165,11 @@ func scanInline(s string, at int) ([]Node, error) {
 			node, width := autolinkAt(s[i:])
 			i += out.takeOne(c, node, width)
 
-		case c == '~' && strings.HasPrefix(s[i:], "~~"):
-			nodes, width, err := delimitedAt(s[i:], "~~", Mark{Type: "strike"}, at)
+		case opensFixedSpan(s[i:]):
+			// A strike and a colour, the two spans spelled with a fixed pair
+			// rather than with emphasis's delimiter runs. One arm, because they
+			// are one rule: no flanking, the first closer closes.
+			nodes, width, err := fixedSpanAt(s[i:], at)
 			if err != nil {
 				return nil, err
 			}
@@ -230,6 +233,141 @@ func codeSpanAt(s string) (Node, int) {
 		}, i + run
 	}
 	return Node{}, 0
+}
+
+// opensFixedSpan reports a strike or a colour opening at the start of s.
+func opensFixedSpan(s string) bool {
+	return strings.HasPrefix(s, "~~") || isColourToken(s)
+}
+
+// fixedSpanAt reads the strike or the colour opensFixedSpan found.
+func fixedSpanAt(s string, at int) ([]Node, int, error) {
+	if isColourToken(s) {
+		return colourAt(s, at)
+	}
+	return delimitedAt(s, "~~", Mark{Type: "strike"}, at)
+}
+
+// colourOpen and colourClose are the two halves of a coloured span, which is
+// written the way Jira's own wiki markup writes one: {color:#0747a6}text{color}.
+//
+// Markdown has no colour, and an issue template colours its headings, so
+// without a spelling every story such a template produces came back as the
+// document rather than as markdown, and none could be written from markdown at
+// all (issue 337). The wiki's spelling was chosen over a jira- link scheme, the
+// way a mention or a status is written, for two reasons. It is the spelling a
+// Data Center body already uses for the same thing, so a template reads the same
+// on both deployments. And it nests around a link, which a link-shaped spelling
+// cannot: CommonMark forbids a link inside a link.
+//
+// Either token anywhere outside a code span is the construct. Text that has to
+// hold the characters escapes the brace, \{color}, which is what ToMarkdown
+// writes; a token that cannot be read as a colour is refused rather than kept
+// as text, because a typo in a colour would otherwise reach Jira as the
+// characters, which is the failure this spelling exists to end.
+const (
+	colourOpen  = "{color:"
+	colourClose = "{color}"
+)
+
+// isColourToken reports either half of a coloured span at the start of s.
+func isColourToken(s string) bool {
+	return strings.HasPrefix(s, colourOpen) || strings.HasPrefix(s, colourClose)
+}
+
+// isHexColour reports the one form of colour Jira Cloud stores: a hash and six
+// hex digits, either case.
+//
+// Measured against the sandbox on 2026-12-15: `#0747a6`, `#0747A6` and
+// `#123456`, a colour off the editor's palette, were each stored exactly as
+// sent, case included. `red`, `#fff`, `#0747a6ff` and an empty string were each
+// refused with a 400 that names nothing. So a colour name is not translated to
+// a hex here: which hex a name means is a guess, and the guess would be stored.
+func isHexColour(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if !isHexDigit(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isHexDigit(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+// colourAt reads a coloured span at the start of s, which isColourToken has
+// already said begins with one of its two tokens.
+func colourAt(s string, at int) ([]Node, int, error) {
+	if strings.HasPrefix(s, colourClose) {
+		return nil, 0, unsupported(at, "a {color} that closes no colour").
+			WithRemedy(`open the colour first with {color:#rrggbb}, or write the ` +
+				`characters as \{color}`)
+	}
+	end := strings.IndexByte(s, '}')
+	if end < 0 {
+		return nil, 0, unsupported(at, "a {color: with no closing brace").
+			WithRemedy("write the colour as {color:#rrggbb}")
+	}
+	value := s[len(colourOpen):end]
+	if !isHexColour(value) {
+		return nil, 0, unsupported(at, "the colour %q", value).
+			WithRemedy("write it as a hash and six hex digits, {color:#0747a6}: " +
+				"Jira Cloud stores no other form, and a name is not translated")
+	}
+
+	from := end + 1
+	closer, nested := colourCloser(s, from)
+	switch {
+	case nested:
+		// Jira stores one colour on a character. Given two marks it keeps the
+		// first and answers 204, so the inner colour would be lost at exit 0.
+		return nil, 0, unsupported(at, "coloured text inside coloured text").
+			WithRemedy("close the first colour with {color} before opening the next")
+	case closer < 0:
+		return nil, 0, unsupported(at, "coloured text that is never closed").
+			WithRemedy("end it with {color}")
+	case closer == from:
+		// ADF has no text node holding an empty string, so there is nothing
+		// for the colour to be on.
+		return nil, 0, unsupported(at, "a colour around nothing")
+	}
+
+	inner, err := scanInline(s[from:closer], at)
+	if err != nil {
+		return nil, 0, err
+	}
+	mark := Mark{Type: "textColor", Attrs: map[string]any{"color": value}}
+	if err := addMark(inner, mark, at); err != nil {
+		return nil, 0, err
+	}
+	return inner, closer + len(colourClose), nil
+}
+
+// colourCloser returns the index of the {color} that closes a span whose text
+// starts at from, skipping escapes and code spans as findCloser does. It
+// returns -1 where there is none, and reports a second opener met first,
+// which is a colour inside a colour.
+func colourCloser(s string, from int) (int, bool) {
+	for i := from; i < len(s); {
+		switch {
+		case s[i] == '\\' && i+1 < len(s):
+			i += 2
+		case s[i] == '`':
+			_, width := codeSpanAt(s[i:])
+			i += max(width, 1)
+		case strings.HasPrefix(s[i:], colourClose):
+			return i, false
+		case strings.HasPrefix(s[i:], colourOpen):
+			return -1, true
+		default:
+			i++
+		}
+	}
+	return -1, false
 }
 
 // delimitedAt reads text wrapped in a fixed delimiter and applies one mark.
@@ -340,6 +478,9 @@ func addMark(nodes []Node, mark Mark, at int) error {
 		case "hardBreak":
 			// A break carries no text to mark, and marking it is not an error.
 		default:
+			if mark.Type == "textColor" {
+				return unsupported(at, "a colour around %s", article(nodes[i].Type))
+			}
 			return unsupported(at, "emphasis around %s", article(nodes[i].Type))
 		}
 	}
