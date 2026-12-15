@@ -15,6 +15,7 @@ Add `--project ENG` to any of them to override it for a single run.
 - [Sprints, epics, and boards](#sprints-epics-and-boards)
 - [Custom fields](#custom-fields)
 - [Exporting and piping](#exporting-and-piping)
+- [Charts and metrics](#charts-and-metrics)
 - [Bulk operations](#bulk-operations)
 - [Working safely](#working-safely)
 - [Scripting and CI](#scripting-and-ci)
@@ -1116,6 +1117,95 @@ $ jr issue list --limit 50 --format json | jq '{count, complete}'
   "complete": false
 }
 ```
+
+## Charts and metrics
+
+A chart is drawn by another tool: jr does not draw, count, or group. It gives
+you the table, one row an issue, and whatever draws the chart does the
+counting: a chart tool that reads a delimited file, a spreadsheet's pivot
+table, or SQL.
+Each of them groups by a column and buckets dates by week or month, so none of
+them needs a script written for one chart.
+
+Three things make the table one a chart tool can read:
+
+- **TSV, not JSON.** TSV writes each value as text: `status` is `In Progress`,
+  and an unassigned issue's `assignee` is an empty cell. JSON nests status,
+  assignee, and labels as objects, which a tool that reads tables sees as one
+  opaque value per row.
+- **`--field` adds the columns a chart needs.** The default set is `key`,
+  `status`, `assignee`, `updated`, `summary`. Dates are RFC 3339 instants, in UTC
+  unless `--tz` names a zone (`2026-09-23T11:44:16Z`), which every chart tool
+  reads as a time.
+- **`--limit all`, and read the exit status.** A chart of a truncated set is
+  wrong and looks right. Exit 3 means jr stopped short of the whole set, so draw
+  nothing from that file.
+
+```console
+# Every issue created in the last six months, with its creation date and type
+$ jr issue list --created-after -180d --field created --field issuetype \
+      --limit all > created.tsv || echo "incomplete: exit $?"
+```
+
+A column is named the way jr writes it, which is not always the field's id:
+`--field issuetype` adds a column called `type`. Read the header row before you
+name a column to the chart tool.
+
+### With chartshot
+
+[chartshot](https://charts.littleguy.dev) reads jr's TSV as it stands and does
+the counting itself. These need chartshot 0.4.4 or later; earlier versions
+refuse a TSV with an empty cell, and leave out a month nothing fell in.
+
+```console
+# Issues created per month, a line for each type
+$ chartshot csv created.tsv -x created --count --every month --by type -o created.png
+
+# The project by status, largest first
+$ jr issue list --limit all > issues.tsv
+$ chartshot csv issues.tsv -x status --count --sort desc -o status.png
+
+# Throughput: issues resolved each week over the last quarter
+$ jr issue list --jql 'resolved >= -90d' --field resolutiondate --field issuetype \
+      --limit all > resolved.tsv
+$ chartshot csv resolved.tsv -x resolutiondate --count --every week --by type -o resolved.png
+```
+
+`--print` in place of `-o` prints the table the chart would draw, and sends
+nothing. Drawing an image sends the chart's option to charts.littleguy.dev: the
+counted table and its labels (months, types, statuses, and people if you group
+by assignee), not the issues themselves.
+
+### With SQL
+
+sqlite3, which macOS and most Linux distributions carry, reads the TSV as it
+stands, and its answer is TSV again:
+
+```console
+$ sqlite3 :memory: -cmd '.mode tabs' -cmd '.headers on' \
+      -cmd '.import created.tsv issues' \
+      "SELECT substr(created, 1, 7) AS month, type, count(*) AS n
+         FROM issues GROUP BY month, type ORDER BY month, type"
+month	type	n
+2026-08	Epic	1
+2026-08	Story	5
+2026-09	Story	3
+2026-12	Task	2
+```
+
+A `GROUP BY` has no row for a month nothing fell in. October and November are
+missing above, and a line drawn from this result runs straight from September to
+December as if issues were filed in between. A count over time needs that month
+as a zero: fill it in, or leave the counting to a tool that does.
+
+### What is not a column yet
+
+Time in a status, cycle time, and cumulative flow need each issue's status
+history rather than the issue: when it entered each status and when it left.
+`jr issue activity --kind transition` reports the transitions as events, one row
+each with `at`, `issue`, `from`, and `to`. jr does not pair them into intervals,
+so that step is still yours, and an issue that last moved before `--since` has
+no event in the window to start its interval from.
 
 ## Bulk operations
 
