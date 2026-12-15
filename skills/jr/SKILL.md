@@ -413,7 +413,8 @@ not `M`, because it removes a stored credential and never touches Jira.
 Load these when the task reaches them, not before.
 
 - `references/workflows.md` - multi-step procedures: paging a large result set to
-  completion, bulk transitions, running a sprint, resuming an interrupted run.
+  completion, bulk transitions, running a sprint, resuming an interrupted run,
+  charting a result without a script.
 - `references/failures.md` - every error code, what causes it, and the recovery.
   Read it when you hit a code this file does not list.
 - `references/gotchas.md` - the traps that return a plausible wrong answer rather

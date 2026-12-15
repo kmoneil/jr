@@ -14,6 +14,7 @@ failure that makes the sequence necessary.
 - [Filing an issue safely](#filing-an-issue-safely)
 - [Editing something you read first](#editing-something-you-read-first)
 - [Working from a script or CI](#working-from-a-script-or-ci)
+- [Charting a result](#charting-a-result)
 
 ## Getting a complete result set
 
@@ -338,3 +339,36 @@ fi
 
 `set -e` alone is not enough: exit 3 means *success, truncated*, and whether that
 is acceptable is a decision for the job rather than a generic failure to inherit.
+
+## Charting a result
+
+Do not write a script to count, group, or bucket jr's output for a chart. Hand
+the table to whatever draws it: a chart tool that reads a delimited file, a
+spreadsheet, or SQL groups by a column and buckets dates by week or month
+itself, and the same command answers the next question too.
+
+1. Ask for the columns the chart needs with `--field`: `created`,
+   `resolutiondate`, `issuetype`, `statusCategory`, a custom field by name. Read
+   the header row before naming a column, because jr names some differently
+   from their id: `--field issuetype` is the column `type`.
+2. Keep the default `--format tsv`. JSON nests status, assignee, and labels as
+   objects, which a tool that reads tables takes as one opaque value per row.
+3. Write `--limit all` to a file and draw only on exit 0. Exit 3 is part of the
+   set, and a chart of it is wrong without looking wrong.
+4. Let the tool count:
+
+```console
+$ jr issue list --created-after -180d --field created --field issuetype \
+      --limit all > created.tsv
+$ chartshot csv created.tsv -x created --count --every month --by type -o created.png
+```
+
+`chartshot csv` needs 0.4.4 or later: earlier versions refuse a TSV with an
+empty cell and leave out a month nothing fell in. Whatever tool draws it, a count
+over time needs a period with nothing in it as a zero, and a SQL `GROUP BY`
+leaves that period out, so a line drawn from it bridges the gap.
+
+Time in a status, cycle time, and cumulative flow need transitions paired into
+intervals, which jr does not do. Read them with
+`jr issue activity --since <date> --kind transition`, and say in the answer that
+the intervals were computed outside jr, from the transitions inside `--since`.

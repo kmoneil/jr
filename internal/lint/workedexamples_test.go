@@ -90,6 +90,16 @@ var notAJrFlag = map[string]string{
 		"a certificate error will look for it first and has to be told what to " +
 		"reach for instead. TestNothingCanDisableCertificateVerification is " +
 		"what keeps the absence true",
+	"--count": "chartshot csv, in the charting examples in docs/recipes.md and " +
+		"the skill's workflows reference: the chart tool counts the rows jr " +
+		"lists, which is the point of the examples. If jr gains a --count of " +
+		"its own, this row goes and the examples are read again",
+	"--every": "chartshot csv, in the same charting examples: dates bucketed by " +
+		"week or month, by the tool drawing the chart rather than by jr",
+	"--by": "chartshot csv, in the same charting examples: a series for each " +
+		"value of a column",
+	"--print": "chartshot csv, in docs/recipes.md: print the counted table and " +
+		"send nothing to the chart server",
 }
 
 // inlineLink strips a markdown link target, which is not prose and is where a
