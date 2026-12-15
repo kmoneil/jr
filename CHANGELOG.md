@@ -20,6 +20,89 @@ accident.
 
 Nothing yet.
 
+## [0.27.0] - 2026-12-15
+
+**Take this one if you write Cloud bodies from markdown, or read coloured
+ones.** Coloured text has a markdown spelling now, the one Jira's wiki markup
+uses, `{color:#0747a6}text{color}`, in both directions, so a template whose
+headings are coloured round-trips through markdown instead of a hand-edited
+ADF document (issue 337). The minor position moves because markdown holding
+that spelling used to reach Jira as its characters and now means a colour or
+is refused, and because a coloured Cloud body that came back as the document
+now comes back as markdown.
+
+### Changed
+
+- **Coloured text is `{color:#rrggbb}text{color}` in markdown.** Under
+  `--body-format markdown`, `issue create`, `issue edit`,
+  `issue comment add`, `issue comment edit` and `issue worklog add` build a
+  text colour from it:
+
+  ```console
+  $ jr issue edit ENG-1 --body-format markdown \
+      --description '### {color:#0747a6}User Story{color}'
+  ```
+
+  The colour is `#` and six hex digits, either case, because that is the only
+  form Cloud stores: it refuses a name, three digits, eight digits and an
+  empty value alike, with a 400 naming none of them. A malformed form exits 2
+  with `MARKDOWN_UNSUPPORTED` naming its line, before anything is sent:
+  `{color:red}`, a colour never closed, a `{color}` that closes nothing, a
+  colour inside a colour (Cloud stores two on one span and keeps the first),
+  one around nothing or a mention, and one on inline code. `\{color}` writes
+  the characters. Colour composes with bold, italic, strikethrough and a link,
+  in a heading, list, quote or table.
+- **A coloured Cloud body reads as markdown.** `issue get`, `issue list`,
+  `issue comment list`, `issue worklog list` and `issue activity` write a body
+  whose only obstacle was a text colour as markdown, `format="markdown"`,
+  where it was the document under `BODY_KEPT_AS_ADF`. Text holding
+  `{color:` or `{color}` as characters is read back with the brace escaped, so
+  it writes back as the same text; no other brace is escaped.
+- **`--lossy-body` no longer drops a text colour**, since markdown now holds
+  one, and `BODY_MARKS_DROPPED` no longer counts `textColor`. A highlight
+  (`backgroundColor`) still has no spelling: it is still what keeps a body as
+  the document and what `--lossy-body` drops, and its refusal now says
+  "highlighted text" where it said "coloured text".
+
+### Documentation
+
+- The template recipe in `docs/recipes.md` and the skill covers Cloud: read the
+  template's description with `issue get --format json`, and create with
+  `--body-format markdown`. A `--style-from` flag was the issue's other option
+  and is not built, for the reason issue 158 settled on a recipe rather than
+  a flag: it would freeze one team's idea of a template into the contract.
+- `docs/output-contract.md` describes the spelling, its escape rule and its
+  refusals; `docs/troubleshooting.md` gains `MARKDOWN_UNSUPPORTED`; and the
+  skill's gotchas say colour reads and writes as the wiki spells it.
+
+### Internal
+
+- The recordings of a body kept as the document are re-recorded from a Cloud
+  probe whose description and comment carry a highlight beside the colour,
+  since a colour alone now converts. The ADF fuzzers build coloured spans
+  (PR 338).
+
+### Output contract
+
+- No kind's schema version moves.
+- **Priced a minor**, on two rows of the stability policy:
+  - refusing an input that used to be accepted: `--body-format markdown`
+    text holding `{color:` with no six-digit hex colour, or a `{color}` that
+    closes nothing, exits 2 with `MARKDOWN_UNSUPPORTED` where it was sent as
+    its characters;
+  - changing text that was stable for an input: a well-formed
+    `{color:#rrggbb}...{color}` is sent, and shown under `--dry-run`, as a
+    colour where it was characters; a Cloud body holding a text colour is
+    markdown with `format="markdown"` where it was the document; under
+    `--lossy-body` it keeps the colour; and text holding either token reads
+    back with the brace escaped.
+
+  If you send `{color` as characters, escape the brace: `\{color}`. If you
+  read a coloured body's document from `format="adf"`, read the markdown, or
+  ask for it with `--raw-body`, which every reader but `issue list` takes.
+- The `ADF_UNREPRESENTABLE` message for a highlight is reworded, with the code
+  and exit unchanged: additive.
+
 ## [0.26.0] - 2026-12-14
 
 **Take this one if you poll `issue changes`, create issues on Data Center, or
@@ -4676,6 +4759,7 @@ recent enough to be worth reading.
 - `issue.activity` v1 and `issue.history` v1 are new.
 
 [unreleased]: https://github.com/kmoneil/jr/compare/v0.26.0...main
+[0.27.0]: https://github.com/kmoneil/jr/releases/tag/v0.27.0
 [0.26.0]: https://github.com/kmoneil/jr/releases/tag/v0.26.0
 [0.25.1]: https://github.com/kmoneil/jr/releases/tag/v0.25.1
 [0.25.0]: https://github.com/kmoneil/jr/releases/tag/v0.25.0
