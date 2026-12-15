@@ -20,6 +20,38 @@ accident.
 
 Nothing yet.
 
+## [0.27.1] - 2026-12-15
+
+**Take this one if an agent reads jr's skill from a Homebrew install and
+draws charts from Jira.** The skill now says how to chart a result without
+writing a script: hand jr's TSV to whatever draws the chart, and let that
+count, group, and bucket the dates. Nothing about what the binary does
+changes.
+
+### Documentation
+
+- `docs/recipes.md` has a "Charts and metrics" section: TSV rather than JSON,
+  `--field` for the columns a chart needs, `--limit all` and the exit status,
+  then the same tables counted by `chartshot csv` and by `sqlite3`. It names
+  the trap a SQL `GROUP BY` sets for a count over time, where a month nothing
+  fell in has no row, and what is not a column yet: time in a status and cycle
+  time need transitions paired into intervals, which jr does not do (PR 340).
+- The skill's workflows reference gains "Charting a result", the same for an
+  agent: do not script the counting, draw only on exit 0, and say so when
+  intervals were computed outside jr (PR 340).
+
+### Internal
+
+- `golang.org/x/term` 0.49.0 and `golang.org/x/sys` 0.51.0 (PR 316).
+- The worked-example lint excuses chartshot's `--count`, `--every`, `--by` and
+  `--print`, each with its reason (PR 340).
+
+### Output contract
+
+- No kind's schema version moves.
+- **Priced a patch.** Documentation, the skill's text and two dependency bumps:
+  no output, exit code, or error code changes.
+
 ## [0.27.0] - 2026-12-15
 
 **Take this one if you write Cloud bodies from markdown, or read coloured
@@ -4758,7 +4790,8 @@ recent enough to be worth reading.
   twenty comments as the whole thread.
 - `issue.activity` v1 and `issue.history` v1 are new.
 
-[unreleased]: https://github.com/kmoneil/jr/compare/v0.26.0...main
+[unreleased]: https://github.com/kmoneil/jr/compare/v0.27.1...main
+[0.27.1]: https://github.com/kmoneil/jr/releases/tag/v0.27.1
 [0.27.0]: https://github.com/kmoneil/jr/releases/tag/v0.27.0
 [0.26.0]: https://github.com/kmoneil/jr/releases/tag/v0.26.0
 [0.25.1]: https://github.com/kmoneil/jr/releases/tag/v0.25.1
