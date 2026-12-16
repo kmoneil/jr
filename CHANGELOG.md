@@ -20,6 +20,54 @@ accident.
 
 Nothing yet.
 
+## [0.27.2] - 2026-12-16
+
+**Take this one if you, or an agent, ask Jira "how many".** `issue list
+--count` answers with the number instead of the issues, and the number is exact
+on both deployments or it is not written (PR 342). The patch position moves: a
+new flag and a new kind, and nothing that already worked changes.
+
+### Added
+
+- **`issue list --count`** takes the list's filters and answers with a
+  `result.count` document, `<count matches="66" method="..."/>`, fetching no
+  issue:
+  - on Data Center, `method="total"`: the total the search reports, one
+    request whatever the size;
+  - on Cloud, `method="walk"`: every match read, ids only, a request per
+    hundred, because Cloud's only server-side count is an estimate, and an
+    estimate is the one answer `--count` does not give.
+
+  A walk `--max-requests` cuts short exits 3 with `REQUEST_BUDGET_EXCEEDED`
+  and nothing on stdout, since part of a count looks like a whole one. A Cloud
+  count of zero over one project asks whether the project exists, so a mistyped
+  key is `UNKNOWN_PROJECT` and not 0. With no filter it is
+  `UNCONSTRAINED_QUERY`, as `--limit all` is; `--all-projects` means it. Flags
+  that only shape rows (`--limit`, `--sort`, `--field`, `--url` and the rest)
+  are refused beside it rather than ignored, and so are `--explain` and
+  `--explain-cost`.
+- **The MCP `issue_list` tool takes `count`**, on the same terms. The flag is
+  derived from the command's declaration, the way `--limit` is, so a tool has
+  the argument exactly when its command can answer it.
+
+### Documentation
+
+- `docs/output-contract.md` describes `--count` and `result.count`;
+  `docs/invariants.md` adds "a count is exact, or it is not written";
+  `docs/troubleshooting.md` covers `--count` under `UNCONSTRAINED_QUERY` and a
+  budget-cut count; `docs/recipes.md` and the skill say "how many" is
+  `--count`. The recipe that fetched every issue to count the Done ones in `jq`
+  now asks `--status Done --count`.
+
+### Output contract
+
+- `result.count` v1 is a new kind. Additive, under the row for adding a kind:
+  `issue list` already exists, but only an invocation carrying `--count` emits
+  it, and that flag was refused as unknown until this release, so no invocation
+  a consumer already makes sees it. The same reading priced `request.cost` in
+  0.22.1.
+- No existing kind's schema version moves.
+
 ## [0.27.1] - 2026-12-15
 
 **Take this one if an agent reads jr's skill from a Homebrew install and
@@ -4790,7 +4838,8 @@ recent enough to be worth reading.
   twenty comments as the whole thread.
 - `issue.activity` v1 and `issue.history` v1 are new.
 
-[unreleased]: https://github.com/kmoneil/jr/compare/v0.27.1...main
+[unreleased]: https://github.com/kmoneil/jr/compare/v0.27.2...main
+[0.27.2]: https://github.com/kmoneil/jr/releases/tag/v0.27.2
 [0.27.1]: https://github.com/kmoneil/jr/releases/tag/v0.27.1
 [0.27.0]: https://github.com/kmoneil/jr/releases/tag/v0.27.0
 [0.26.0]: https://github.com/kmoneil/jr/releases/tag/v0.26.0
