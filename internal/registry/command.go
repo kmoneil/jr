@@ -239,6 +239,12 @@ type Command struct {
 	// command. On a command that does not declare it the flag is a refusal.
 	ExplainCost func(ctx context.Context, inv *Invocation) (Cost, error)
 
+	// Count answers --count: how many results this invocation matches, as a
+	// result.count document, with none of them fetched or written. Declaring
+	// it gives the command the flag (see CountFlag), and the command has to
+	// declare result.count among its Outputs. It runs after Validate.
+	Count CountFunc
+
 	// Exactly one of Run and Stream is set. Stream is for a command that emits
 	// a collection; Run is for one that emits a record.
 	Run    RunFunc
@@ -573,11 +579,15 @@ func (c *Command) Flag(name string) (Flag, bool) {
 //
 // --tz is the second derived flag, on the same terms: every command that
 // writes a timestamp has it, and which commands those are is read off the
-// kinds they declare. See ZoneFlag.
+// kinds they declare. See ZoneFlag. --count is the third: a command has it
+// when it declares Count, and no other way. See CountFlag.
 func (c *Command) AllFlags() []Flag {
 	flags := c.Flags
 	if c.Paginated {
 		flags = append(slices.Clip(flags), c.LimitFlag())
+	}
+	if c.Count != nil {
+		flags = append(slices.Clip(flags), CountFlag())
 	}
 	if c.TakesZone() {
 		flags = append(slices.Clip(flags), ZoneFlag())

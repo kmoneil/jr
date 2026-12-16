@@ -282,6 +282,9 @@ func (a *app) runLeaf(
 	binder func(*cobra.Command) registry.Flags,
 ) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
+		if err := a.refuseCountBeside(cmd, rc); err != nil {
+			return err
+		}
 		if answered, err := a.answerAboutTheCommand(rc); answered {
 			return err
 		}
@@ -319,6 +322,9 @@ func (a *app) runAdmitted(
 ) error {
 	if a.explainCost {
 		return a.priceInvocation(ctx, rc, inv)
+	}
+	if rc.Counting(inv) {
+		return a.countInvocation(ctx, rc, inv)
 	}
 	var err error
 	if rc.Streams() {
@@ -487,6 +493,51 @@ func (a *app) priceInvocation(
 	cost.Retries = a.retries
 	cost.Spent = spentBy(inv)
 	return a.emitResult(rc, inv, cost.Doc())
+}
+
+// refuseCountBeside refuses --count beside a global flag that names another
+// output. Each of them replaces the result with a different document, and
+// honoring one would mean ignoring the other.
+//
+// --describe is not one of them. It answers about the command and reads none
+// of the invocation's flags, --count no more than --status, and appending it
+// to a whole command line is how a published example is checked to parse
+// without running it.
+func (a *app) refuseCountBeside(cmd *cobra.Command, rc *registry.Command) error {
+	// The flag exists exactly when the command declares Count, so a command
+	// without it has nothing to look up and nothing to refuse.
+	counted := cmd.Flags().Lookup(registry.CountFlagName)
+	if rc.Count == nil || counted == nil || counted.Value.String() != "true" {
+		return nil
+	}
+	var other string
+	switch {
+	case a.explain:
+		other = "--explain"
+	case a.explainCost:
+		other = "--explain-cost"
+	default:
+		return nil
+	}
+	return errs.Usage("INVALID_USAGE", "%s and --count each name a different output", other).
+		WithRemedy("ask for one of them")
+}
+
+// countInvocation answers "how many would this return" with a result.count
+// document, and then says what it spent, as a run does: a count on a
+// deployment that has to walk the result costs a request per page, and a
+// caller who set --max-requests is owed the figure.
+func (a *app) countInvocation(
+	ctx context.Context, rc *registry.Command, inv *registry.Invocation,
+) error {
+	count, err := rc.Count(ctx, inv)
+	if err != nil {
+		return err
+	}
+	if err := a.emitResult(rc, inv, count.Doc()); err != nil {
+		return err
+	}
+	return a.reportSpent(rc, inv)
 }
 
 // explainInvocation answers "what would this send" without sending it. It

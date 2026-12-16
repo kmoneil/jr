@@ -29,7 +29,7 @@ func (a *app) reportSpent(rc *registry.Command, inv *registry.Invocation) error 
 	if !connected {
 		return nil
 	}
-	format, err := a.resultFormat(rc)
+	format, err := a.resultFormat(rc, inv)
 	if err != nil {
 		return err
 	}
@@ -40,8 +40,12 @@ func (a *app) reportSpent(rc *registry.Command, inv *registry.Invocation) error 
 
 // resultFormat is the format the command's result went out in, which its
 // warnings follow.
-func (a *app) resultFormat(rc *registry.Command) (render.Format, error) {
-	if rc.Streams() {
+//
+// A counted invocation of a collection command wrote a record, not the
+// collection, so with no --format its warning is XML beside the XML count
+// rather than TSV beside nothing.
+func (a *app) resultFormat(rc *registry.Command, inv *registry.Invocation) (render.Format, error) {
+	if rc.Streams() && !rc.Counting(inv) {
 		return a.resolveFormat(collectionShaped)
 	}
 	return a.resolveFormat(&render.Doc{})

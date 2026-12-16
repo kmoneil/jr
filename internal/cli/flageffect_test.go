@@ -846,6 +846,16 @@ func runFor(
 	if err := registry.SettleZone(ctx, c, inv, registry.ZoneDefault{}); err != nil {
 		return err
 	}
+	// --count answers with a record in place of the command's own output,
+	// as runAdmitted does, so a sweep that ran the command regardless would
+	// report the flag dead.
+	if c.Counting(inv) {
+		count, err := c.Count(ctx, inv)
+		if err != nil {
+			return err
+		}
+		return render.Write(out, count.Doc(), render.XML)
+	}
 	if c.Stream == nil {
 		doc, err := c.Run(ctx, inv)
 		if err != nil {

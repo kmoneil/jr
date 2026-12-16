@@ -806,16 +806,30 @@ the result would not describe a place any request could start from. Read the
 `remedy`, which is per-error and always right, rather than the generic advice for
 exit 3, which cannot be right for every command at once.
 
-### `UNCONSTRAINED_QUERY` — `--limit all` with no filter
+### `UNCONSTRAINED_QUERY`: `--limit all` or `--count` with no filter
 
 Refused, because it would page until it had every issue in every project your
 credential can see, which on a Data Center instance with a long-lived account is
 a great deal more than people expect. The default bound of 50 is what makes an
-unfiltered query harmless, so only the pairing is refused.
+unfiltered query harmless, so only the pairing is refused. `--count` is refused
+on the same terms: on Cloud it reads every match to count them.
 
 ```console
 $ jr issue list --limit all --project ENG      # scope it
 $ jr issue list --limit all --all-projects     # or mean it
+$ jr issue list --count --all-projects         # the same for a count
+```
+
+### `REQUEST_BUDGET_EXCEEDED` with nothing on stdout, from `--count`
+
+On Cloud, `--count` reads every match, a request per hundred, because Cloud's
+only count is an estimate. A walk `--max-requests` cuts short writes no number,
+since part of a count looks exactly like a whole one. Size it first and give it
+the budget:
+
+```console
+$ jr issue list --limit all --explain-cost     # what the walk costs
+$ jr --max-requests 40 issue list --count      # then that, or more
 ```
 
 ### `EMPTY_QUERY`: a search with nothing to search for

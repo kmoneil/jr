@@ -2050,6 +2050,64 @@ A run given `--max-requests` says afterwards what it spent of it, as the
 `REQUESTS_SPENT` warning, so the estimate can be checked against what
 happened. A run without one says nothing.
 
+### `--count` answers with how many, and only exactly
+
+The question put to a list is usually a number, and the answer used to be the
+list: every row and every field of it, to be counted by whoever read it.
+`--count` answers with a `result.count` document instead of the results. It
+is a flag of the command, not a global one, so a command has it exactly when
+it can answer it, and an MCP tool advertises it as the `count` argument on the
+same terms. `issue list` is the command that counts itself today.
+
+```console
+$ jr issue list --reporter currentUser --created-after -365d --count
+```
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<result kind="result.count" v="1" site="https://acme.atlassian.net" project="ENG">
+  <count matches="66" method="walk"/>
+</result>
+```
+
+It is a record, so with no `--format` it is XML, where the list it replaces is
+TSV. In TSV it is the record's field and value rows, `@matches` and `@method`.
+
+- `matches` is how many results the query matches. **It is exact on every
+  deployment, or it is not written.** There is no approximate form:
+  `--explain-cost` is where an estimate is reported, and it says so.
+- `method` says how it was known, which is the difference in what it cost:
+
+| `method` | Deployment  | How                                                                                                       | Costs                                   |
+| -------- | ----------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `total`  | Data Center | The total the search reports for the query, from a search that returns no rows.                           | One request, whatever the size.         |
+| `walk`   | Cloud       | Every match read, the search naming no fields, so each row is an id and nothing else, and counted by jr. | A request per hundred matches, as `--limit all` is. |
+
+Cloud's only count is its approximate-count endpoint, documented as an
+estimate, so Cloud pays for the walk. `issue list --limit all --explain-cost`
+sizes it beforehand.
+
+A walk `--max-requests` cuts short is refused with `REQUEST_BUDGET_EXCEEDED`
+at exit 3, and **nothing is written to stdout**. A count of the rows read so
+far is a smaller number that looks exactly like the right one. `message` says
+how many were counted before the budget ran out, and `remedy` names the two
+ways on.
+
+On Cloud, a count of zero over one project asks whether the project exists,
+as the list does, so a mistyped key is `UNKNOWN_PROJECT` at exit 5 and not a
+count of zero. The guard on an unfiltered `--limit all` applies too: `--count`
+with no filter is `UNCONSTRAINED_QUERY`, on both deployments, and
+`--all-projects` is how to mean it.
+
+A flag that only shapes rows is refused beside it with `INVALID_USAGE` and exit
+2, before a request, rather than accepted and ignored: `--limit`,
+`--page-token`, `--sort`, `--order`, `--field`, `--no-context-fields`, `--url`,
+`--age`, `--precondition`, `--lossy-body` and `--with-comments`. A bool flag
+given as false asks for nothing and is not refused. `--page-size` is allowed;
+the walk has pages. `--count` beside `--explain` or `--explain-cost` is
+`INVALID_USAGE`, because each names a different output. `--describe` beside it
+describes the command, as it does beside any of the command's flags.
+
 ### Verdicts
 
 A command whose whole product is a judgement reports it and exits 0, even when
@@ -2402,7 +2460,7 @@ again, and for a move that is a second transition.
 | `NOTHING_TO_EDIT`          | 2    | An edit was given nothing to change, `issue edit` with no field, `context edit` with no setting.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `CONFLICTING_EDIT`         | 2    | `context edit` was asked to set and clear the same setting. Both at once has no single right answer, and picking one would make the result depend on an implementation detail nobody can see.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `JQL_NOT_UNDERSTOOD`       | 2    | Jira does not understand a raw `--jql`, and would answer it with no rows. Cloud's search endpoint returns HTTP 200 and an empty result for a query it knows is meaningless, which is indistinguishable from an honest "nothing matches", so the query is checked before the command runs and `detail` carries Jira's own words. A warning refuses as firmly as an error: an unknown *value* is what Jira reports as a warning, and it is the same wrong answer as an unknown field. |
-| `UNCONSTRAINED_QUERY`      | 2    | `issue list --limit all` with no filter would page until the instance is exhausted and return every issue in every project the credential can see. The default bound makes an unfiltered query harmless, one request, fifty rows, so only the pairing is refused. `--all-projects` is how to mean it.                                                                                                                                                                                                                                                                                                                                                                                   |
+| `UNCONSTRAINED_QUERY`      | 2    | `issue list --limit all` or `issue list --count` with no filter would page until the instance is exhausted and return, or count, every issue in every project the credential can see. The default bound makes an unfiltered query harmless, one request, fifty rows, so only the pairing is refused. `--all-projects` is how to mean it.                                                                                                                                                                                                                                                                                                                                                                                   |
 | `SWEEP_TOO_LARGE`          | 2    | `issue activity` would read more candidate issues than it spends unasked. Every candidate's changelog, comments and worklogs are downloaded before `--user`, `--kind` and the field filters apply, so one count request sizes the sweep first: Data Center's exact total, or Cloud's approximate count, which `message` calls "about N". Above ten search pages of the walk the sweep will make, it is refused unless `--max-requests` is given; with `--max-requests` it is refused when the budget left is below that floor, because the feed has no resume token and a sweep cut short cannot be continued. `message` names the count and the floor, and `remedy` names the `--max-requests` value that accepts the cost. With `--user` and no `--jql`, `remedy` also spells the involvement clause for that person, shell-quoted: `currentUser()` where that was typed, otherwise the id the deployment puts in JQL, and what the clause misses. The floor leaves out worklog and changelog top-ups, so an accepted sweep can still stop at exit 3. |
 | `INVALID_API_VERSION`      | 2    | `--api-version` accepts 2 or 3. Cloud serves v3; Data Center serves v2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `TOO_MANY_ISSUES`          | 2    | More issues than the agile API moves at once. It is refused rather than split across requests: two requests can half-succeed, and the outcome would be neither moved nor not moved.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |

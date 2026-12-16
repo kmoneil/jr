@@ -309,7 +309,7 @@ func (s *Server) invocation(
 		return nil, "", err
 	}
 
-	format, err := resolveFormat(cmd, args)
+	format, err := resolveFormat(cmd, inv, args)
 	if err != nil {
 		return nil, "", err
 	}
@@ -401,8 +401,11 @@ func (s *Server) session() (registry.Session, error) {
 }
 
 // resolveFormat picks the output shape, defaulting the same way the CLI does:
-// TSV for a collection, XML for a record.
-func resolveFormat(cmd *registry.Command, args map[string]any) (render.Format, error) {
+// TSV for a collection, XML for a record. A counted call of a collection tool
+// answers with a record, so it defaults to XML as the CLI's does.
+func resolveFormat(
+	cmd *registry.Command, inv *registry.Invocation, args map[string]any,
+) (render.Format, error) {
 	if raw, ok := args[FormatArgument]; ok {
 		text, err := asString(FormatArgument, raw)
 		if err != nil {
@@ -410,7 +413,7 @@ func resolveFormat(cmd *registry.Command, args map[string]any) (render.Format, e
 		}
 		return render.ParseFormat(text)
 	}
-	if cmd.Streams() {
+	if cmd.Streams() && !cmd.Counting(inv) {
 		return render.TSV, nil
 	}
 	return render.XML, nil

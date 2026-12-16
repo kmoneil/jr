@@ -335,6 +335,31 @@ func TestPaginatedCommandsDeclarePartial(t *testing.T) {
 	})
 }
 
+// TestACountingCommandDeclaresTheCount ties --count to its kind, both ways. A
+// command that answers --count and does not declare result.count is refused
+// at run time with UNDECLARED_KIND, which is the first moment anybody would
+// find out; a command that declares the kind with nothing to answer it
+// advertises an output no invocation can produce, and has no --count flag to
+// produce it with.
+func TestACountingCommandDeclaresTheCount(t *testing.T) {
+	forEachCommand(t, func(t *testing.T, c *registry.Command) {
+		declared := c.Emits(registry.KindCount, registry.VersionCount)
+		switch {
+		case c.Count != nil && !declared:
+			t.Errorf("%s answers --count and does not declare %s v%d among its outputs",
+				c.Name(), registry.KindCount, registry.VersionCount)
+		case c.Count == nil && declared:
+			t.Errorf("%s declares %s and has nothing to answer --count with",
+				c.Name(), registry.KindCount)
+		}
+		_, flagged := c.Flag(registry.CountFlagName)
+		if flagged != (c.Count != nil) {
+			t.Errorf("%s: has --count = %t, answers it = %t; the flag is derived "+
+				"from Count and from nothing else", c.Name(), flagged, c.Count != nil)
+		}
+	})
+}
+
 // TestCommandsDeclareTheirTags asserts the compile-out contract: a command is
 // present only in a build with every tag it needs, and it never names a tag
 // this project does not define.

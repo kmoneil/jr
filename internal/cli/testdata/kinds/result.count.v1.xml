@@ -1,0 +1,7 @@
+      <element name="count">
+        <attributes count="2">
+          <attribute name="matches" type="int" optional="false"/>
+          <attribute name="method" type="string" optional="false" enum="total,walk"/>
+        </attributes>
+        <elements count="0"/>
+      </element>

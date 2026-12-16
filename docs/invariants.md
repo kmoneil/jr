@@ -208,6 +208,19 @@ do not catch, add the test in the same change and cite it here.
 
 ## Queries and pagination
 
+- **A count is exact, or it is not written.** `--count` answers "how many",
+  and a number from this tool is worth asking for only because it can be
+  trusted. Cloud's only server-side count is an estimate, so a Cloud count is a
+  walk of every match; a walk `--max-requests` cuts short exits 3 with nothing
+  on stdout, because part of a count is a smaller number that looks exactly
+  like the whole one. The number is asserted against the rows the same query
+  lists, on both deployments, and so is what it cost, so routing Cloud to its
+  estimate fails on the method and the requests even if the estimate happens to
+  be right.
+  **Enforced by:** `TestACountIsTheNumberOfRowsTheListWrites`,
+  `TestACountTheBudgetCutsShortIsNoNumber`,
+  `TestCountOverAnUnknownProjectIsNotZero`.
+
 - **A plan costs one request however many rows it has.** Every row needs the
   baseline `--if-unchanged` would take, and the obvious way to collect fifty is
   fifty `issue get` calls. `key IN (...)` returns `updated` for the whole set in

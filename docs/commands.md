@@ -2288,6 +2288,7 @@ jr issue list --not-status Done --not-status Closed --updated-after -1d
 jr issue list --project OPS --project NET --updated-after -3d
 jr issue list --involving currentUser --updated-after -7d
 jr issue list --changed-by currentUser --changed-after -1w
+jr issue list --reporter currentUser --created-after -365d --count
 ```
 
 | Flag | Type | Default | Description |
@@ -2330,6 +2331,7 @@ jr issue list --changed-by currentUser --changed-after -1w
 | `--page-size` | `int` | — | results per HTTP request, 1 to 100; transport tuning only |
 | `--page-token` | `string` | — | resume from a next-page-token returned by a previous run |
 | `--limit` | `string` | `50` | maximum results, or "all" to exhaust the result set |
+| `--count` | `bool` | — | print how many results match instead of the results; exact on every deployment, which costs one request on Data Center and a walk of every match, a request per hundred, on Cloud |
 | `--tz` | `string` | — | timezone timestamps are written in: utc\|account\|local\|<IANA name>. Values keep their offset, so each is still RFC 3339. Default utc, or JIRA_TZ, or the context's |
 
 | Emits | Schema | When |
@@ -2337,6 +2339,7 @@ jr issue list --changed-by currentUser --changed-after -1w
 | `issue.list` | v11 | always |
 | `jql.explain` | v3 | --explain is given |
 | `request.cost` | v1 | --explain-cost is given |
+| `result.count` | v1 | --count is given |
 
 Default TSV columns: `key`, `status`, `assignee`, `updated`, `summary`
 
@@ -2397,6 +2400,15 @@ one project and a label lives site-wide.
 --was-assignee, --worklog-author, and --changed-by ask who touched it, which is
 a different question: --updated-after means somebody updated the issue, not
 that you did.
+
+--count answers how many issues match instead of listing them, as a
+result.count document, and the number is exact on both deployments. Data
+Center reports a total for any query, so it costs one request. Cloud's only
+count is an estimate, so there it reads every match, ids only, a request per
+hundred, and says method="walk"; a walk --max-requests cuts short exits 3
+with no number, because part of a count is a smaller number that looks right.
+The flags that only shape rows (--limit, --sort, --field, --url and the like)
+are refused beside it rather than ignored.
 
 Two limits are worth knowing rather than discovering. JQL cannot search comment
 authorship at all, so nothing here finds "issues I commented on" and --involving

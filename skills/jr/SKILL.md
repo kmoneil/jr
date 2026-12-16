@@ -204,6 +204,12 @@ Feeding results to a model is the common case and format choice dominates it.
 
 - **TSV is roughly 4x cheaper than XML** on tabular results. Use it for lists you
   are going to summarize or count.
+- **"How many" is `issue list --count`**, not `--limit all` and a count of the
+  rows. It answers `<count matches="66" method="..."/>` and nothing else, and
+  the number is exact or absent: one request on Data Center, a walk of every
+  match on Cloud (`method="walk"`), and a walk `--max-requests` cuts short exits
+  3 with no number. The filters apply as they do to the list; `--limit`,
+  `--sort`, `--field` and the other row flags are refused beside it.
 - **XML earns its cost on prose.** Descriptions and comments are mixed content
   full of newlines, quotes, and fenced code. XML carries them as text; JSON turns
   them into an escape-sequence minefield you pay for twice, once in tokens and
