@@ -59,8 +59,14 @@ func testRegistry(t *testing.T) *registry.Registry {
 		Paginated:      true,
 		CollectionName: "things",
 		Columns:        []render.Column{{Header: "key", Path: "@key"}},
-		Outputs:        []registry.Output{{Kind: "thing.list", Version: 1}},
-		ExitCodes:      []exitcode.Code{exitcode.Partial},
+		Outputs: []registry.Output{
+			{Kind: "thing.list", Version: 1},
+			{Kind: registry.KindCount, Version: registry.VersionCount, When: "--count is given"},
+		},
+		ExitCodes: []exitcode.Code{exitcode.Partial},
+		Count: func(context.Context, *registry.Invocation) (registry.Count, error) {
+			return registry.Count{Matches: 3, Method: registry.CountMethodWalk}, nil
+		},
 		Stream: func(
 			_ context.Context, inv *registry.Invocation, out *render.Stream,
 		) (registry.StreamResult, error) {
@@ -402,6 +408,42 @@ func TestUnknownArgumentIsRefused(t *testing.T) {
 	}
 	if text := toolText(t, result); !strings.Contains(text, "UNKNOWN_ARGUMENT") {
 		t.Errorf("the error does not name the problem:\n%s", text)
+	}
+}
+
+// TestACountedCallAnswersWithARecord is --count over MCP, where it matters
+// most: a model asked "how many" is the caller that most needs one number and
+// not a collection to count. The argument comes from the declaration, so a
+// tool with nothing to count does not advertise it and refuses it.
+func TestACountedCallAnswersWithARecord(t *testing.T) {
+	reg := testRegistry(t)
+
+	result := callTool(t, reg, "thing_list", map[string]any{"count": true})
+	if result["isError"] != false {
+		t.Fatalf("a counted call reported an error: %v", result)
+	}
+	text := toolText(t, result)
+	// A record, so XML by default, where the collection it replaces is TSV.
+	if !strings.HasPrefix(text, "<?xml") {
+		t.Errorf("a count did not default to XML:\n%s", text)
+	}
+	for _, want := range []string{`kind="result.count" v="1"`, `<count matches="3" method="walk"/>`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in:\n%s", want, text)
+		}
+	}
+
+	listed := toolText(t, callTool(t, reg, "thing_list", map[string]any{"count": false}))
+	if !strings.HasPrefix(listed, "key\n") {
+		t.Errorf("count: false did not list:\n%s", listed)
+	}
+
+	refused := callTool(t, reg, "thing_get", map[string]any{"key": "K-1", "count": true})
+	if refused["isError"] != true {
+		t.Errorf("a tool with nothing to count took count: %v", refused)
+	}
+	if text := toolText(t, refused); !strings.Contains(text, "UNKNOWN_ARGUMENT") {
+		t.Errorf("the refusal does not name the problem:\n%s", text)
 	}
 }
 

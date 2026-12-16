@@ -258,6 +258,15 @@ one project and a label lives site-wide.
 a different question: --updated-after means somebody updated the issue, not
 that you did.
 
+--count answers how many issues match instead of listing them, as a
+result.count document, and the number is exact on both deployments. Data
+Center reports a total for any query, so it costs one request. Cloud's only
+count is an estimate, so there it reads every match, ids only, a request per
+hundred, and says method="walk"; a walk --max-requests cuts short exits 3
+with no number, because part of a count is a smaller number that looks right.
+The flags that only shape rows (--limit, --sort, --field, --url and the like)
+are refused beside it rather than ignored.
+
 Two limits are worth knowing rather than discovering. JQL cannot search comment
 authorship at all, so nothing here finds "issues I commented on" and --involving
 says so rather than approximating it. And CHANGED names one field at a time —
@@ -271,6 +280,7 @@ to status and everything else has to be asked for.`),
 			buildinfo.App + " issue list --project OPS --project NET --updated-after -3d",
 			buildinfo.App + " issue list --involving currentUser --updated-after -7d",
 			buildinfo.App + " issue list --changed-by currentUser --changed-after -1w",
+			buildinfo.App + " issue list --reporter currentUser --created-after -365d --count",
 		}, "\n"),
 		Flags: []registry.Flag{
 			{
@@ -442,6 +452,7 @@ to status and everything else has to be asked for.`),
 		Validate:       validateList,
 		Explain:        explainList,
 		ExplainCost:    costList,
+		Count:          countList,
 		Outputs: []registry.Output{
 			{Kind: KindList, Version: VersionList},
 			{
@@ -451,6 +462,10 @@ to status and everything else has to be asked for.`),
 			{
 				Kind: registry.KindCost, Version: registry.VersionCost,
 				When: "--explain-cost is given",
+			},
+			{
+				Kind: registry.KindCount, Version: registry.VersionCount,
+				When: "--count is given",
 			},
 		},
 		ExitCodes: []exitcode.Code{
@@ -693,6 +708,9 @@ func contextFieldsFlag() registry.Flag {
 // command, so its header — and its columns — go out before the body runs, and a
 // rejection from inside it would arrive after bytes were already on stdout.
 func validateList(ctx context.Context, inv *registry.Invocation) error {
+	if err := refuseRowFlagsBesideCount(inv); err != nil {
+		return err
+	}
 	if err := requirePageSize(inv); err != nil {
 		return err
 	}
@@ -927,16 +945,26 @@ func refuseUncontainableJQL(inv *registry.Invocation) error {
 // --all-projects is how to mean it. The refusal is not that the request cannot
 // be honored; it is that a request this wide should be stated rather than
 // arrived at.
+//
+// --count is refused on the same terms. On Data Center it costs one request
+// whatever it counts, and on Cloud it is the same walk --limit all is; either
+// way "every issue this credential can see" is a question to state, and the
+// answer should not differ by deployment.
 func refuseUnconstrainedSweep(inv *registry.Invocation) error {
-	if !inv.Limit.All || inv.Flags.Bool(allProjectsFlag) {
+	counting := inv.Flags.Bool(registry.CountFlagName)
+	if (!inv.Limit.All && !counting) || inv.Flags.Bool(allProjectsFlag) {
 		return nil
 	}
 	if listQuery(inv).Constrained() {
 		return nil
 	}
+	asked, verb := "issue list --limit all", "return"
+	if counting {
+		asked, verb = "issue list --count", "count"
+	}
 	return errs.Usage("UNCONSTRAINED_QUERY",
-		"issue list --limit all with no filter would return every issue in "+
-			"every project this credential can see").
+		"%s with no filter would %s every issue in every project this "+
+			"credential can see", asked, verb).
 		WithDetail("any of these constrains it: %s", strings.Join(constrainingFlags, ", ")).
 		WithRemedy("set --project, add a filter, or pass --all-projects to mean it")
 }

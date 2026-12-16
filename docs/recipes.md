@@ -1103,9 +1103,12 @@ With `jq`:
 ```console
 $ jr issue list --format json | jq -r '.issues[].key'
 $ jr issue get ENG-101 --format json | jq -r '.issue.status.text'
-$ jr issue list --format json --limit all |
-      jq '[.issues[] | select(.status.text == "Done")] | length'
+$ jr issue list --status Done --count --format json | jq -r '.count.matches'
 ```
+
+The last one used to fetch every issue and count the Done ones in `jq`. The
+filter belongs in the query, and the count in `--count`, which never fetches
+a row on Data Center.
 
 Watch the envelope while you are there — it tells you whether you got
 everything:
@@ -1150,6 +1153,21 @@ $ jr issue list --created-after -180d --field created --field issuetype \
 A column is named the way jr writes it, which is not always the field's id:
 `--field issuetype` adds a column called `type`. Read the header row before you
 name a column to the chart tool.
+
+When the answer is one number, ask for the number. `--count` takes the same
+filters and answers with how many match, exactly, without fetching them:
+
+```console
+$ jr issue list --reporter currentUser --created-after -365d --count
+<?xml version="1.0" encoding="UTF-8"?>
+<result kind="result.count" v="1" site="https://acme.atlassian.net" project="ENG">
+  <count matches="66" method="walk"/>
+</result>
+```
+
+On Data Center that is one request. On Cloud, whose only server-side count is
+an estimate, jr reads every match to count them (`method="walk"`), a request
+per hundred, so a big count costs what `--limit all` costs in requests.
 
 ### With chartshot
 

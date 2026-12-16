@@ -409,16 +409,26 @@ func (s *Server) run(
 	}
 
 	var out strings.Builder
-	if cmd.Streams() {
+	var doc *render.Doc
+	switch {
+	case cmd.Counting(inv):
+		// Before Streams: --count replaces a collection with one record, and
+		// a counted invocation never opens the stream its rows would need.
+		count, err := cmd.Count(ctx, inv)
+		if err != nil {
+			return "", err
+		}
+		doc = count.Doc()
+	case cmd.Streams():
 		if err := streamInto(ctx, &out, cmd, inv, format); err != nil {
 			return "", err
 		}
 		return out.String(), nil
-	}
-
-	doc, err := cmd.Run(ctx, inv)
-	if err != nil {
-		return "", err
+	default:
+		var err error
+		if doc, err = cmd.Run(ctx, inv); err != nil {
+			return "", err
+		}
 	}
 	doc.Site = siteOf(inv)
 	doc.SetScope(scopeOf(inv))
