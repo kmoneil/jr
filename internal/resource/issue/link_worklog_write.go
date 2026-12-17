@@ -67,6 +67,8 @@ customizable, so showing what exists beats guessing at a near match.`),
 			{
 				Name: "relationship", Required: true,
 				Usage: `the phrase, e.g. blocks or "is blocked by"`,
+				// Jira's own API and other CLIs call this the link type.
+				FlagGuesses: []string{"type", "link-type"},
 			},
 			{Name: "to", Usage: "the issue at the other end", Required: true},
 		},

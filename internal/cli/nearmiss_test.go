@@ -118,19 +118,22 @@ func TestARefusalSaysNothingRatherThanGuessing(t *testing.T) {
 // profile `make test` uses.
 func TestAnArgumentTypedAsAFlagSaysSo(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		args  []string
-		usage string
+		name   string
+		args   []string
+		usage  string
+		remedy string
 	}{
 		{
-			name:  "a single required argument",
-			args:  []string{"issue", "get", "--format", "json", "--key", "ENG-1"},
-			usage: "jr issue get <key>",
+			name:   "a single required argument",
+			args:   []string{"issue", "get", "--format", "json", "--key", "ENG-1"},
+			usage:  "jr issue get <key>",
+			remedy: "run `jr issue get --format json ENG-1`",
 		},
 		{
-			name:  "on another command entirely",
-			args:  []string{"meta", "transitions", "--format", "json", "--key", "ENG-1"},
-			usage: "jr meta transitions <key>",
+			name:   "on another command entirely",
+			args:   []string{"meta", "transitions", "--format", "json", "--key", "ENG-1"},
+			usage:  "jr meta transitions <key>",
+			remedy: "run `jr meta transitions --format json ENG-1`",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -157,8 +160,10 @@ func TestAnArgumentTypedAsAFlagSaysSo(t *testing.T) {
 			if strings.Contains(got.stderr, "did you mean") {
 				t.Errorf("an exact argument match was offered as a guess:\n%s", got.stderr)
 			}
-			if !strings.Contains(got.stderr, "--help") {
-				t.Errorf("the detail displaced the remedy:\n%s", got.stderr)
+			// The remedy is the caller's own line with the value where it
+			// belongs, which is a run and not a read (issue 344).
+			if !strings.Contains(got.stderr, tc.remedy) {
+				t.Errorf("stderr does not carry the remedy %q:\n%s", tc.remedy, got.stderr)
 			}
 		})
 	}

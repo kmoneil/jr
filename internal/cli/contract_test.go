@@ -538,6 +538,40 @@ func TestArgsAreWellFormed(t *testing.T) {
 	})
 }
 
+// TestFlagGuessesCanFire holds every Arg.FlagGuesses entry to the one thing
+// that makes it worth declaring: pflag has to refuse it, or the hint never
+// runs. A guess that is a flag the command has, a global flag, or help is
+// accepted before the refusal it was written for, and one that is another
+// argument's name or guess sends the caller to the wrong argument.
+func TestFlagGuessesCanFire(t *testing.T) {
+	forEachCommand(t, func(t *testing.T, c *registry.Command) {
+		owner := map[string]string{}
+		for _, a := range c.Args {
+			owner[a.Name] = a.Name
+		}
+		for _, a := range c.Args {
+			for _, g := range a.FlagGuesses {
+				if g == "" || g != strings.ToLower(g) || strings.HasPrefix(g, "-") {
+					t.Errorf("%s: argument %q guess %q is not a bare lowercase flag name",
+						c.Name(), a.Name, g)
+				}
+				if slices.ContainsFunc(c.Flags, func(f registry.Flag) bool { return f.Name == g }) {
+					t.Errorf("%s: argument %q guess --%s is a flag the command has",
+						c.Name(), a.Name, g)
+				}
+				if _, global := registry.GlobalFlag(g); global || g == "help" {
+					t.Errorf("%s: argument %q guess --%s is a global flag", c.Name(), a.Name, g)
+				}
+				if prev, taken := owner[g]; taken {
+					t.Errorf("%s: argument %q guess %q already names argument %q",
+						c.Name(), a.Name, g, prev)
+				}
+				owner[g] = a.Name
+			}
+		}
+	})
+}
+
 // TestNamesAreNounVerb asserts the command surface stays uniform.
 func TestNamesAreNounVerb(t *testing.T) {
 	forEachCommand(t, func(t *testing.T, c *registry.Command) {
