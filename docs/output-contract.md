@@ -470,6 +470,27 @@ full stopped it covering the window it opened, because advancing past a window
 that was only partly reported is how a feed drops a change and says nothing. The
 run exits 3 and the caller polls again with the same `--since`.
 
+**On Cloud a feed reads two minutes before its window again.** Cloud's search
+has no read-after-write consistency: an edited issue was returned a median 1.7 s
+after the edit, and 27.5 s at worst, on a half-hour measurement. A change written
+inside one window and returned by the search only after that window was read is
+reported by the next answer, which reads the two minutes before its own window
+again and reports any change there that no earlier answer did. Three things
+follow:
+
+- **Rows are oldest first within an answer, not across answers.** A late change
+  is older than the previous answer's last row.
+- **Nothing is reported twice.** The token carries the id of every save it
+  reported in that span, so it is longer on Cloud than on Data Center, and it
+  grows with how many saves the span held. It is still opaque.
+- **A change the search returns more than two minutes late is missed**, with
+  `complete="true"` and a token. No client can see a change the search does not
+  return; this bounds the gap rather than closing it.
+
+Data Center's search returned every edit at once on a single-node instance, and
+its feed reads nothing again. A clustered Data Center indexes each node
+asynchronously and has not been measured.
+
 **TSV carries no token**, as it carries no `site` and no `complete`: it has no
 envelope. A polling consumer asks for a structured format.
 

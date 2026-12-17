@@ -1436,6 +1436,16 @@ consecutive polls therefore cover every instant exactly once,
 whatever the server does with ties: a bulk edit that stamps four hundred changes
 with one timestamp falls entirely inside one answer or entirely inside the next.
 
+**On Cloud a poll also reads the two minutes before its window again.** Cloud's
+search returns an edited issue seconds after the edit, and occasionally tens of
+seconds, so a change can be written inside a window and not yet searchable when
+that window is read. Each poll reports any change from the two minutes before
+its window that no earlier poll reported, and the cursor carries the ids of the
+ones that were, so nothing is reported twice. Such a change arrives older than
+the previous answer's last row. A change the search takes longer than two
+minutes to return is still missed. Data Center's search measured no delay, and
+reads nothing again.
+
 **The cursor is only issued when the answer was whole.** A run cut short by
 --limit, by the request budget, or by a changelog the server would not send in
 full exits 3 and carries no `next-since-token`, because advancing past a window
