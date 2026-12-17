@@ -301,6 +301,24 @@ Mutations are gated on purpose, and the gates are cheap to satisfy honestly.
    `--field-json customfield_11350='"ENG-42"'`. Do not leave `jr` for `curl` to
    set a field; you lose the dry run, the precondition, and the validation.
 
+## Writing what people read
+
+A summary, description or comment is read by people, usually later and in a
+hurry. Write it the way the team already writes.
+
+- **Match the project.** Before filing, read two or three recent issues of the
+  same type: `jr issue list --project ENG --type Bug --limit 3 --field
+  description`. Their length, headings and tone are the convention; follow it
+  over anything below.
+- **The summary is the ask.** "Login fails with SSO when the session expired",
+  not "Authentication issue".
+- **The description says what is wrong or wanted, how to see it, and what done
+  looks like.** Three short paragraphs or fewer covers most tickets. Do not
+  restate the summary.
+- **No headings or bold on a short ticket.** Sections like Overview, Impact
+  and Next Steps belong only where the project's own tickets use them.
+- **A comment says what changed.** One line when one line covers it.
+
 ## Picking the right command
 
 Several commands answer questions that sound identical in English and are not.
