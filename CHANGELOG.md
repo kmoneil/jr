@@ -20,6 +20,45 @@ accident.
 
 Nothing yet.
 
+## [0.27.4] - 2026-12-17
+
+**Take this one if you poll `issue changes` on Cloud.** A change Cloud's search
+had not caught up with when its window was read was lost, at exit 0 with a
+cursor past it. Each Cloud poll now reads the two minutes before its window
+again (issue 322, PR 348). The skill also says how to write what people read
+(PR 347). The patch position moves: no row, envelope or kind changes shape.
+
+### Fixed
+
+- **`issue changes` on Cloud reports a change the search was late with.**
+  Cloud's search returns an edited issue a median 1.7 s after the edit, and up
+  to 27.5 s in a half-hour measurement, so a change written inside one poll's
+  window could be unsearchable when that window was read and behind the cursor
+  by the time it was. Each Cloud poll now also reads the two minutes before its
+  window and reports any change there no earlier poll did. The token carries
+  the ids it already reported, so nothing comes twice. Three things a poller
+  sees:
+  - a late change arrives in the next answer, older than the previous answer's
+    last row, so rows are oldest first within an answer, not across answers;
+  - the Cloud token is longer, and grows with how many saves the last two
+    minutes held;
+  - a change the search returns more than two minutes late is still missed,
+    and the help and `docs/output-contract.md` now say so instead of promising
+    every instant exactly once.
+
+  Data Center measured no delay; its feed reads nothing again and its tokens
+  are unchanged. A token from an earlier release still works, and starts the
+  lookback without reporting anything twice.
+
+### Documentation
+
+- **The skill has a section on writing what people read**: match the
+  project's own recent issues first, then a summary that is the ask, a
+  description that says what is wrong, how to see it and what done looks like,
+  and no headings on a short ticket.
+- `docs/output-contract.md`, `docs/recipes.md` and `docs/invariants.md`
+  describe the Cloud lookback and its limit.
+
 ## [0.27.3] - 2026-12-17
 
 **Take this one if you, or an agent, type a positional as a flag.** `jr issue
@@ -4862,7 +4901,8 @@ recent enough to be worth reading.
   twenty comments as the whole thread.
 - `issue.activity` v1 and `issue.history` v1 are new.
 
-[unreleased]: https://github.com/kmoneil/jr/compare/v0.27.3...main
+[unreleased]: https://github.com/kmoneil/jr/compare/v0.27.4...main
+[0.27.4]: https://github.com/kmoneil/jr/releases/tag/v0.27.4
 [0.27.3]: https://github.com/kmoneil/jr/releases/tag/v0.27.3
 [0.27.2]: https://github.com/kmoneil/jr/releases/tag/v0.27.2
 [0.27.1]: https://github.com/kmoneil/jr/releases/tag/v0.27.1
