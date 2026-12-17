@@ -20,6 +20,30 @@ accident.
 
 Nothing yet.
 
+## [0.27.3] - 2026-12-17
+
+**Take this one if you, or an agent, type a positional as a flag.** `jr issue
+move ENG-101 --to Done` was refused as an unknown flag with nothing said about
+where the transition goes. It now names the argument and hands back the command
+that works (issue 344, PR 345). The patch position moves: only the text of an
+`INVALID_USAGE` refusal changed, and no kind, code or exit.
+
+### Fixed
+
+- **An unknown flag that stands for a positional argument says so, and the
+  remedy is your own command line with the value moved into place**:
+
+      <detail>--to stands for transition, which is an argument, not a flag: jr issue move [key] [transition...]</detail>
+      <remedy>run `jr issue move ENG-101 'In Progress' --dry-run`</remedy>
+
+  `issue move` recognises `--to`, `--status` and `--to-status` for the
+  transition, and `issue link add` recognises `--type` and `--link-type` for
+  the relationship. A flag spelled as an argument's own name (`sprint add
+  --sprint 128 ENG-1`) already got the detail and now gets the rebuilt
+  command too. The rebuilt command is offered only when it is certain; an
+  invocation with another unknown flag, a missing earlier argument or the
+  wrong number of arguments keeps the pointer to `--help`.
+
 ## [0.27.2] - 2026-12-16
 
 **Take this one if you, or an agent, ask Jira "how many".** `issue list
@@ -4838,7 +4862,8 @@ recent enough to be worth reading.
   twenty comments as the whole thread.
 - `issue.activity` v1 and `issue.history` v1 are new.
 
-[unreleased]: https://github.com/kmoneil/jr/compare/v0.27.2...main
+[unreleased]: https://github.com/kmoneil/jr/compare/v0.27.3...main
+[0.27.3]: https://github.com/kmoneil/jr/releases/tag/v0.27.3
 [0.27.2]: https://github.com/kmoneil/jr/releases/tag/v0.27.2
 [0.27.1]: https://github.com/kmoneil/jr/releases/tag/v0.27.1
 [0.27.0]: https://github.com/kmoneil/jr/releases/tag/v0.27.0
