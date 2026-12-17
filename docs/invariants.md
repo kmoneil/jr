@@ -51,6 +51,14 @@ do not catch, add the test in the same change and cite it here.
   than merely understate it.
   **Enforced by:** `TestTheFeedIssuesNoCursorWhenItWasCutShort`,
   `TestTheFeedIssuesNoCursorWhenTheChangelogWasClipped`.
+- **A Cloud feed reports a change its search was late with, once.** Cloud's
+  search returns an edit seconds after it is written, so a window can be read
+  before a change inside it is searchable, and a cursor past that window never
+  asks for it again (issue 322). Each Cloud poll reads `FeedLookback` before its
+  window again and reports the saves there whose ids its cursor does not carry.
+  The bound is stated, not closed: a change later than the lookback is missed.
+  **Enforced by:** `TestACloudFeedReportsASaveTheSearchWasLateWith`,
+  `TestALateSaveIsAdmittedOnceAndOnlyInsideTheLookback`.
 - **Exit codes never change meaning.** New conditions get new codes. The table
   is frozen in `internal/exitcode/`.
   **Enforced by:** `TestCodesAreFrozen`.

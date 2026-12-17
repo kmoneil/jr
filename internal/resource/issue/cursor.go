@@ -3,6 +3,7 @@ package issue
 import (
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/kmoneil/jr/internal/errs"
@@ -58,6 +59,18 @@ import (
 // during the walk writes a change created after the upper bound, so it belongs
 // to the next window, and its `updated` only moves forward, so it is still in
 // the next window's candidate set. Nothing is lost by not seeing it now.
+//
+// All of that assumes the search can see a change once it is written, and on
+// Cloud it cannot, not at once. Atlassian's search has no read-after-write
+// consistency and puts the delay at seconds to minutes; on the oneil-team
+// sandbox, 150 edits over 30 minutes on 2026-12-17 took a median 1.7 s to
+// appear in `updated >= <the minute>`, and seven of them 10 to 28 s, in one
+// two-minute episode (issue 322). A change the search did not return when its
+// window was read lies behind the cursor by the time it does, and no later
+// window asks for it. So a Cloud poll also reads the FeedLookback before its
+// window again, and reports a save from that span it has not reported before:
+// the cursor carries the id of every save it has reported there. A change is
+// still lost if the search is later than the lookback, and the docs say so.
 
 // ChangeCursor is the opaque resume point of a change feed.
 //
@@ -72,7 +85,36 @@ type ChangeCursor struct {
 	// to the second. Everything created at or before it has been emitted; the
 	// next poll reports what was created after it.
 	Through string `json:"t"`
+	// Lookback is how many seconds before Through Reported is whole for: the
+	// span the next poll reads again for a change the search was late with.
+	// Zero, and absent, on Data Center and on a cursor minted before issue 322.
+	Lookback int `json:"l,omitempty"`
+	// Reported is the id of every save created in the lookback span that the
+	// feed has read, all of them reported, sorted. A late save is one whose id
+	// is not here.
+	Reported []string `json:"r,omitempty"`
 }
+
+// FeedLookback is how far before its window a poll on this deployment reads
+// again, for a change the search had not caught up with when that window was
+// read.
+//
+// Two minutes on Cloud: four times the worst delay measured (27.5 s, file
+// comment above), where Atlassian promises only "seconds to minutes". The cost
+// is linear in it: every issue changed in the span is a candidate again, and
+// every save there rides in the cursor. Zero on Data Center, whose search
+// lagged nothing in 40 edits on the single-node rig. A clustered Data Center
+// indexes asynchronously too and has not been measured.
+func FeedLookback(kind site.Kind) time.Duration {
+	if kind == site.Cloud {
+		return 2 * time.Minute
+	}
+	return 0
+}
+
+// maxCursorLookback bounds what a cursor may claim, so a hand-edited one
+// cannot turn a poll into a full re-read.
+const maxCursorLookback = 3600
 
 // NewChangeCursor mints the cursor a poll ends at.
 //
@@ -128,6 +170,11 @@ func ParseChangeCursor(encoded string) (ChangeCursor, error) {
 	if _, ok := c.Instant(); !ok {
 		return ChangeCursor{}, invalidCursor().
 			WithDetail("it carries %q, which is not an instant", c.Through)
+	}
+	if c.Lookback < 0 || c.Lookback > maxCursorLookback {
+		return ChangeCursor{}, invalidCursor().
+			WithDetail("it claims a lookback of %d seconds, and no cursor this tool "+
+				"mints claims more than %d", c.Lookback, maxCursorLookback)
 	}
 	return c, nil
 }
@@ -195,10 +242,16 @@ func invalidCursor() *errs.Error {
 }
 
 // ChangeWindow is the half-open interval of changes one poll reports:
-// everything created after After, up to and including Through.
+// everything created after After, up to and including Through, and on Cloud
+// any save between Late and After the feed has not reported yet.
 type ChangeWindow struct {
 	// After is the previous poll's bound, exclusive.
 	After time.Time
+	// Late is where the span read again for late saves starts, exclusive.
+	// It is After when there is no such span, and zero means the same.
+	Late time.Time
+	// reported holds the ids of the saves in (Late, After] already reported.
+	reported map[string]bool
 	// Through is this poll's bound, inclusive. It is the last second the
 	// server's clock had finished when the walk began, and never this process's
 	// clock: the timestamps it is compared against were written by the server,
@@ -241,6 +294,39 @@ func NewChangeWindow(after, now time.Time) (ChangeWindow, error) {
 	return ChangeWindow{After: a, Through: t}, nil
 }
 
+// LookBack widens a window by the span a cursor says it is whole for, so the
+// poll reports a save from that span which the search had not returned when
+// the earlier window was read.
+func (w ChangeWindow) LookBack(c ChangeCursor) ChangeWindow {
+	if c.Lookback <= 0 {
+		return w
+	}
+	w.Late = w.After.Add(-time.Duration(c.Lookback) * time.Second)
+	w.reported = make(map[string]bool, len(c.Reported))
+	for _, id := range c.Reported {
+		w.reported[id] = true
+	}
+	return w
+}
+
+// late is the start of the span read again, which is After when there is none.
+func (w ChangeWindow) late() time.Time {
+	if w.Late.IsZero() || w.Late.After(w.After) {
+		return w.After
+	}
+	return w.Late
+}
+
+// Admits reports whether a save is to be reported by this poll: it belongs to
+// the window, or it is in the span read again and was not reported before.
+func (w ChangeWindow) Admits(created time.Time, id string) bool {
+	if w.Holds(created) {
+		return true
+	}
+	c := created.UTC().Truncate(time.Second)
+	return c.After(w.late()) && !c.After(w.After) && !w.reported[id]
+}
+
 // Holds reports whether a change belongs to this window.
 //
 // Exclusive below and inclusive above, which is what makes two consecutive
@@ -277,7 +363,7 @@ func (w ChangeWindow) Floor(loc *time.Location) (string, error) {
 		return "", errs.Runtime("NO_TIMEZONE",
 			"a change feed cannot mint a query bound without the account's timezone")
 	}
-	literal, _, ok := jql.MinuteBound(w.After, loc, jql.RoundDown)
+	literal, _, ok := jql.MinuteBound(w.late(), loc, jql.RoundDown)
 	if !ok {
 		return "", errs.Usage("UNBOUNDABLE_DATE",
 			"--since cannot be sent as a minute of the account's clock").
@@ -287,7 +373,48 @@ func (w ChangeWindow) Floor(loc *time.Location) (string, error) {
 	return literal, nil
 }
 
-// Cursor is the resume point a poll over this window ends at.
+// Cursor is the resume point a poll over this window ends at, with no
+// lookback.
 func (w ChangeWindow) Cursor(kind site.Kind) ChangeCursor {
 	return NewChangeCursor(kind, w.Through)
+}
+
+// FeedSave is one save a poll read: its id and when it was created.
+type FeedSave struct {
+	ID      string
+	Created time.Time
+}
+
+// NextCursor is the resume point after a whole poll, carrying the saves it
+// read in the last span before Through so the next poll can tell a late save
+// from one already reported.
+//
+// The span is span, cut to where this poll's own reading began. Before Late
+// the candidate search did not look, so a save there may have been reported
+// and not read here, and a set that claimed that ground would report it again.
+// A first poll, and the first poll from a cursor minted before issue 322, so
+// carry less than span, and the poll after carries all of it.
+//
+// Every save in the span is reported by the time this is minted: one in the
+// window was written now, and one before it was either written now as late or
+// is in the set this poll was given.
+func (w ChangeWindow) NextCursor(kind site.Kind, span time.Duration, read []FeedSave) ChangeCursor {
+	c := NewChangeCursor(kind, w.Through)
+	from := w.Through.Add(-span)
+	if from.Before(w.late()) {
+		from = w.late()
+	}
+	if !from.Before(w.Through) {
+		return c
+	}
+	c.Lookback = int(w.Through.Sub(from) / time.Second)
+	for _, s := range read {
+		at := s.Created.UTC().Truncate(time.Second)
+		if at.After(from) && !at.After(w.Through) {
+			c.Reported = append(c.Reported, s.ID)
+		}
+	}
+	slices.Sort(c.Reported)
+	c.Reported = slices.Compact(c.Reported)
+	return c
 }

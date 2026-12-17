@@ -593,3 +593,85 @@ func TestTheFeedRefusesACursorFromTheOtherDeployment(t *testing.T) {
 		t.Errorf("a refused poll wrote %q to stdout", buf.String())
 	}
 }
+
+// TestACloudFeedReportsASaveTheSearchWasLateWith is issue 322. Cloud's search
+// does not return an issue the moment it is edited: on the sandbox the delay
+// was a median 1.7 s and up to 27.5 s. The first poll's search here does not
+// return ENG-2 although its save 601 is inside that poll's window, and the
+// cursor moves past it. The second poll's search returns it. Before the fix
+// the second window started after 601, so it was reported by neither poll, at
+// exit 0, with a cursor each time.
+//
+// The third poll asserts the other half: the lookback reads 600 and 601 again
+// and reports neither, because the cursor carries their ids.
+func TestACloudFeedReportsASaveTheSearchWasLateWith(t *testing.T) {
+	inWindow := feedSave("600", "2026-08-17T14:29:30.000+0000", "status", "To Do", "Done")
+	late := feedSave("601", "2026-08-17T14:29:58.000+0000", "summary", "a", "b")
+	// Older than the lookback when the search first returns it, which is the
+	// limit the docs state: a save later than FeedLookback is not recovered.
+	tooLate := feedSave("602", "2026-08-17T14:27:30.000+0000", "labels", "", "x")
+
+	server := &feedServer{issues: []string{feedIssue("ENG-1", 1, inWindow)}}
+	first, result := runFeed(t, server, render.JSON, everyRow)
+	if !result.Complete {
+		t.Fatalf("first poll incomplete: %s", first)
+	}
+
+	server.issues = []string{
+		feedIssue("ENG-1", 1, inWindow),
+		feedIssue("ENG-2", 1, late),
+		feedIssue("ENG-3", 1, tooLate),
+	}
+	server.clock = "2026-08-17T09:30:05.000-0500"
+	second, result := runFeed(t, server, render.JSON, everyRow,
+		func(f registry.Flags) { f.SetString("since", sinceTokenOf(t, first)) })
+	if !result.Complete {
+		t.Fatalf("second poll incomplete: %s", second)
+	}
+
+	server.clock = "2026-08-17T09:30:10.000-0500"
+	third, result := runFeed(t, server, render.JSON, everyRow,
+		func(f registry.Flags) { f.SetString("since", sinceTokenOf(t, second)) })
+	if !result.Complete {
+		t.Fatalf("third poll incomplete: %s", third)
+	}
+
+	counted := map[string]int{}
+	for _, doc := range []string{first, second, third} {
+		for _, id := range changeIDs(t, doc) {
+			counted[id]++
+		}
+	}
+	for save, want := range map[string]int{"600": 1, "601": 1, "602": 0} {
+		if counted[save] != want {
+			t.Errorf("save %s was reported %d times across three polls, want %d\n"+
+				"first:  %s\nsecond: %s\nthird:  %s",
+				save, counted[save], want, first, second, third)
+		}
+	}
+	if got := changeIDs(t, second); len(got) != 1 || got[0] != "601" {
+		t.Errorf("the second poll reported %v, want only the late save 601", got)
+	}
+}
+
+// TestALookbackWidensTheQueryBound. The late save's issue is only a candidate
+// if the search asks back as far as the lookback, so the bound moves with it:
+// the second poll's window opens at 14:29:59 and its query at 14:27, the
+// minute holding 14:27:59, in the account's zone.
+func TestALookbackWidensTheQueryBound(t *testing.T) {
+	server := &feedServer{issues: []string{feedIssue("ENG-1", 0)}}
+	first, result := runFeed(t, server, render.JSON, everyRow)
+	if !result.Complete {
+		t.Fatalf("first poll incomplete: %s", first)
+	}
+	server.clock = "2026-08-17T09:30:05.000-0500"
+	server.queries = nil
+	if _, result = runFeed(t, server, render.JSON, everyRow,
+		func(f registry.Flags) { f.SetString("since", sinceTokenOf(t, first)) }); !result.Complete {
+		t.Fatal("second poll incomplete")
+	}
+	if len(server.queries) == 0 || !strings.Contains(server.queries[0], `"2026-08-17 09:27"`) {
+		t.Errorf("second poll searched %q, want a bound at 09:27 in the account's zone",
+			server.queries)
+	}
+}

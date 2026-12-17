@@ -2,6 +2,7 @@ package issue_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -351,5 +352,122 @@ func TestAnEmptyWindowIsAllowed(t *testing.T) {
 				"it began", at.Format(time.RFC3339), clock.Format(time.RFC3339Nano),
 				w.Through.Format(time.RFC3339))
 		}
+	}
+}
+
+// lookbackAt is a UTC instant on the day these tests use.
+func lookbackAt(hms string) time.Time {
+	t, err := time.Parse(time.RFC3339, "2026-08-17T"+hms+"Z")
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+// TestALookbackCursorSurvivesTheRoundTrip. The ids are what tell a late save
+// from one already reported, so a cursor that lost them in encoding would
+// report the whole span again on the next poll.
+func TestALookbackCursorSurvivesTheRoundTrip(t *testing.T) {
+	w, err := issue.NewChangeWindow(lookbackAt("14:00:00"), lookbackAt("14:30:00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := w.NextCursor(site.Cloud, issue.FeedLookback(site.Cloud), []issue.FeedSave{
+		{ID: "702", Created: lookbackAt("14:29:59")},
+		{ID: "700", Created: lookbackAt("14:28:30")},
+		{ID: "702", Created: lookbackAt("14:29:59")}, // Two fields of one save.
+		{ID: "699", Created: lookbackAt("14:27:59")}, // At the span's open end.
+	})
+	back, err := issue.DecodeChangeCursor(issue.EncodeChangeCursor(next), site.Cloud)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Lookback != 120 {
+		t.Errorf("lookback = %d, want 120", back.Lookback)
+	}
+	if got := fmt.Sprint(back.Reported); got != "[700 702]" {
+		t.Errorf("reported = %s, want [700 702]: sorted, once each, and only "+
+			"inside (through-120s, through]", got)
+	}
+}
+
+// TestADataCenterCursorIsUnchanged. Data Center's search lagged nothing on the
+// rig, so it carries no lookback, and its cursor is byte for byte what it was
+// before issue 322.
+func TestADataCenterCursorIsUnchanged(t *testing.T) {
+	w, err := issue.NewChangeWindow(lookbackAt("14:00:00"), lookbackAt("14:30:00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := issue.EncodeChangeCursor(w.NextCursor(site.DataCenter,
+		issue.FeedLookback(site.DataCenter),
+		[]issue.FeedSave{{ID: "700", Created: lookbackAt("14:29:00")}}))
+	want := issue.EncodeChangeCursor(w.Cursor(site.DataCenter))
+	if got != want {
+		t.Errorf("cursor = %s, want %s", got, want)
+	}
+}
+
+// TestALookbackClaimsOnlyWhatThePollRead. Before the window's start this poll
+// did not search, so a save there may have been reported by an earlier poll
+// and not read by this one. A set claiming that ground would make the next
+// poll report it again, so a first poll an hour wide claims two minutes, and
+// one ten seconds wide claims ten seconds.
+func TestALookbackClaimsOnlyWhatThePollRead(t *testing.T) {
+	w, err := issue.NewChangeWindow(lookbackAt("14:29:49"), lookbackAt("14:30:00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := w.NextCursor(site.Cloud, issue.FeedLookback(site.Cloud), nil)
+	if next.Lookback != 10 {
+		t.Errorf("lookback = %d, want 10: the window (14:29:49, 14:29:59]", next.Lookback)
+	}
+}
+
+// TestALateSaveIsAdmittedOnceAndOnlyInsideTheLookback.
+func TestALateSaveIsAdmittedOnceAndOnlyInsideTheLookback(t *testing.T) {
+	cursor := issue.ChangeCursor{
+		Deployment: site.Cloud, Through: "2026-08-17T14:29:59Z",
+		Lookback: 120, Reported: []string{"700"},
+	}
+	w, err := issue.NewChangeWindow(lookbackAt("14:29:59"), lookbackAt("14:30:05"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = w.LookBack(cursor)
+	for _, tc := range []struct {
+		id   string
+		at   string
+		want bool
+	}{
+		{"701", "14:30:02", true},  // In the window.
+		{"702", "14:29:30", true},  // Late, and not reported.
+		{"700", "14:29:30", false}, // Late, and reported already.
+		{"703", "14:27:59", false}, // At the lookback's open end.
+		{"704", "14:30:05", false}, // Past the window.
+	} {
+		if got := w.Admits(lookbackAt(tc.at), tc.id); got != tc.want {
+			t.Errorf("save %s at %s: admitted %v, want %v", tc.id, tc.at, got, tc.want)
+		}
+	}
+
+	// A cursor from before issue 322 carries no lookback and reads nothing again.
+	old, err := issue.NewChangeWindow(lookbackAt("14:29:59"), lookbackAt("14:30:05"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old = old.LookBack(issue.ChangeCursor{Deployment: site.Cloud, Through: "2026-08-17T14:29:59Z"})
+	if old.Admits(lookbackAt("14:29:30"), "702") {
+		t.Error("a cursor with no lookback admitted a save before its window")
+	}
+}
+
+// TestACursorClaimingAnUnboundedLookbackIsRefused. A hand-edited cursor must
+// not turn a poll into a re-read of the project's history.
+func TestACursorClaimingAnUnboundedLookbackIsRefused(t *testing.T) {
+	for _, l := range []int{-1, 3601} {
+		c := issue.ChangeCursor{Deployment: site.Cloud, Through: "2026-08-17T14:29:59Z", Lookback: l}
+		_, err := issue.ParseChangeCursor(issue.EncodeChangeCursor(c))
+		_ = wantCode(t, err, "INVALID_SINCE_TOKEN")
 	}
 }

@@ -432,8 +432,8 @@ Five things it will not pretend about:
 ### Polling for what changed
 
 `issue activity` answers "what happened lately" once. `issue changes` answers it
-repeatedly without gaps or repeats, which is a different problem: each answer
-carries the cursor the next one starts from.
+repeatedly without gaps or repeats (on Cloud, within the limit below), which is a
+different problem: each answer carries the cursor the next one starts from.
 
 ```console
 $ jr issue changes --since -1h --format json
@@ -472,6 +472,13 @@ Three things worth knowing:
   repeats a minute of changes every poll or skips whatever landed inside the
   minute it rounded past. The token names a window instead, and two consecutive
   windows cover every instant exactly once.
+- **On Cloud, a change can arrive one poll late, and older than the rows before
+  it.** Cloud's search returns an edited issue seconds after the edit (27 s at
+  worst in a half-hour measurement), so each poll also reads the two minutes
+  before its window and reports what an earlier poll could not yet see. The
+  token carries what was already reported, so nothing comes twice. Sort by
+  `created` if order across answers matters. A change the search takes more than
+  two minutes to return is missed.
 - **A poll wants a structured format.** The cursor is in the envelope and TSV has
   none.
 - **No token means poll again with the same `--since`.** A run cut short by

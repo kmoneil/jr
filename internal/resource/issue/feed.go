@@ -130,6 +130,16 @@ consecutive polls therefore cover every instant exactly once,
 whatever the server does with ties: a bulk edit that stamps four hundred changes
 with one timestamp falls entirely inside one answer or entirely inside the next.
 
+**On Cloud a poll also reads the two minutes before its window again.** Cloud's
+search returns an edited issue seconds after the edit, and occasionally tens of
+seconds, so a change can be written inside a window and not yet searchable when
+that window is read. Each poll reports any change from the two minutes before
+its window that no earlier poll reported, and the cursor carries the ids of the
+ones that were, so nothing is reported twice. Such a change arrives older than
+the previous answer's last row. A change the search takes longer than two
+minutes to return is still missed. Data Center's search measured no delay, and
+reads nothing again.
+
 **The cursor is only issued when the answer was whole.** A run cut short by
 --limit, by the request budget, or by a changelog the server would not send in
 full exits 3 and carries no ` + "`next-since-token`" + `, because advancing past a window
@@ -287,7 +297,8 @@ func runChanges(
 	// make impossible rather than unlikely.
 	switch end.outcome {
 	case feedWhole:
-		out.SetNextSinceToken(EncodeChangeCursor(window.Cursor(info.Kind)))
+		next := window.NextCursor(info.Kind, FeedLookback(info.Kind), end.read)
+		out.SetNextSinceToken(EncodeChangeCursor(next))
 		return registry.StreamResult{Complete: true}, nil
 	case feedClipped:
 		return registry.StreamResult{Complete: false, PartialElement: "change"}, nil
@@ -310,6 +321,9 @@ type feedEnd struct {
 	outcome feedOutcome
 	stop    render.Stop
 	total   int
+	// read is every save the walk read up to the window's end, reported or
+	// not, which is what the next cursor's lookback set is cut from.
+	read []FeedSave
 }
 
 // How a poll ended, which is what decides whether a cursor is issued.
@@ -371,6 +385,7 @@ func streamFeed(
 ) (feedEnd, error) {
 	var (
 		rows    []FeedChange
+		saves   []FeedSave
 		clipped bool
 		read    int
 	)
@@ -382,11 +397,12 @@ func streamFeed(
 				return err
 			}
 		}
-		got, short := feedRows(page, window)
+		got, seen, short := feedRows(page, window)
 		if short {
 			clipped = true
 		}
 		rows = append(rows, got...)
+		saves = append(saves, seen...)
 		read += len(page)
 		inv.Progress.Update(read, total)
 		return nil
@@ -422,7 +438,7 @@ func streamFeed(
 	case clipped:
 		return feedEnd{outcome: feedClipped}, nil
 	}
-	return feedEnd{outcome: feedWhole}, nil
+	return feedEnd{outcome: feedWhole, read: saves}, nil
 }
 
 // feedWindow resolves --since into the interval this poll reports.
@@ -442,7 +458,6 @@ func feedWindow(
 		return ChangeWindow{}, err
 	}
 
-	var after time.Time
 	if LooksLikeChangeCursor(since) {
 		cursor, err := DecodeChangeCursor(since, info.Kind)
 		if err != nil {
@@ -455,35 +470,40 @@ func feedWindow(
 			return ChangeWindow{}, errs.Runtime("INVALID_SINCE_TOKEN",
 				"a cursor that parsed carries no instant")
 		}
-		after = instant
-	} else {
-		// A first poll. An absolute literal is a wall clock and Jira reads it in
-		// the account's zone, so only that form costs the /myself request; an
-		// offset names an instant and costs nothing.
-		var loc *time.Location
-		if jql.ClassifyDate(since) == jql.DateAbsolute {
-			resolved, err := accountLocation(ctx, inv, sinceFlag)
-			if err != nil {
-				return ChangeWindow{}, err
-			}
-			loc = resolved
+		window, err := NewChangeWindow(instant, now)
+		if err != nil {
+			return ChangeWindow{}, err
 		}
-		resolved, ok := jql.ResolveDate(since, loc, now)
-		if !ok {
-			return ChangeWindow{}, errs.Usage("UNBOUNDABLE_DATE",
-				"--%s cannot be resolved to an instant", sinceFlag).
-				WithDetail("input: %s", since).
-				WithRemedy("use an offset like -1h, an absolute date, or the " +
-					"next-since-token from a previous answer")
-		}
-		after = resolved
+		// Only a cursor reads again before its bound: a first poll starts
+		// where the caller said, and a save before that is not this feed's.
+		return window.LookBack(cursor), nil
 	}
 
+	// A first poll. An absolute literal is a wall clock and Jira reads it in
+	// the account's zone, so only that form costs the /myself request; an
+	// offset names an instant and costs nothing.
+	var loc *time.Location
+	if jql.ClassifyDate(since) == jql.DateAbsolute {
+		resolved, err := accountLocation(ctx, inv, sinceFlag)
+		if err != nil {
+			return ChangeWindow{}, err
+		}
+		loc = resolved
+	}
+	after, ok := jql.ResolveDate(since, loc, now)
+	if !ok {
+		return ChangeWindow{}, errs.Usage("UNBOUNDABLE_DATE",
+			"--%s cannot be resolved to an instant", sinceFlag).
+			WithDetail("input: %s", since).
+			WithRemedy("use an offset like -1h, an absolute date, or the " +
+				"next-since-token from a previous answer")
+	}
 	return NewChangeWindow(after, now)
 }
 
-// feedRows turns one page of issues into the rows inside the window, and reports
-// whether any issue's changelog was short.
+// feedRows turns one page of issues into the rows the window admits, lists
+// every save it read up to the window's end, and reports whether any issue's
+// changelog was short.
 //
 // A clipped changelog is the reason this command could not be built before
 // 2026-08-17: Cloud bounds the projection at forty saves, so an issue edited more
@@ -491,9 +511,10 @@ func feedWindow(
 // that emitted what it got and advanced its cursor would skip them silently.
 // streamFeed tops the changelog up first, so what is still short here is an
 // issue past what one further request reads.
-func feedRows(page []Issue, window ChangeWindow) ([]FeedChange, bool) {
+func feedRows(page []Issue, window ChangeWindow) ([]FeedChange, []FeedSave, bool) {
 	var short bool
 	var rows []FeedChange
+	var read []FeedSave
 	for _, i := range page {
 		if i.HasChanges && !i.ChangesComplete() {
 			short = true
@@ -509,11 +530,14 @@ func feedRows(page []Issue, window ChangeWindow) ([]FeedChange, bool) {
 				short = true
 				continue
 			}
-			if !window.Holds(at) {
+			if !at.UTC().Truncate(time.Second).After(window.Through) {
+				read = append(read, FeedSave{ID: c.ID, Created: at})
+			}
+			if !window.Admits(at, c.ID) {
 				continue
 			}
 			rows = append(rows, FeedChange{Change: c, Issue: i.Key})
 		}
 	}
-	return rows, short
+	return rows, read, short
 }
