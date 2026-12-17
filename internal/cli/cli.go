@@ -36,6 +36,7 @@ const EnvFormat = registry.EnvFormat
 // without touching os.Stdout or os.Exit.
 type app struct {
 	reg    *registry.Registry
+	argv   []string
 	stdout io.Writer
 	stderr io.Writer
 	stdin  io.Reader
@@ -98,6 +99,7 @@ type Options struct {
 // os.Exit, so tests can assert on the code.
 func Main(ctx context.Context, args []string, opt Options) exitcode.Code {
 	a := &app{
+		argv:   args,
 		stdout: orElse[io.Writer](opt.Stdout, os.Stdout),
 		stderr: orElse[io.Writer](opt.Stderr, os.Stderr),
 		stdin:  orElse[io.Reader](opt.Stdin, os.Stdin),
@@ -343,8 +345,12 @@ func (a *app) flagError(cmd *cobra.Command, err error) error {
 	if typed == "" {
 		return e
 	}
-	if detail := a.positionalDetail(cmd, typed); detail != "" {
-		return e.WithDetail("%s", detail)
+	if rc, i := a.positionalArg(cmd, typed); rc != nil {
+		e = e.WithDetail("%s", positionalDetail(rc, i, typed))
+		if moved := a.movedInvocation(cmd, rc, i, typed); moved != "" {
+			e = e.WithRemedy("run `%s`", moved)
+		}
+		return e
 	}
 	near := nearest.Strings(typed, declaredFlags(cmd), nearLimit)
 	if len(near) == 0 {
@@ -358,36 +364,6 @@ func (a *app) flagError(cmd *cobra.Command, err error) error {
 		dashed = append(dashed, "--"+n)
 	}
 	return e.WithDetail("did you mean: %s", strings.Join(dashed, ", "))
-}
-
-// positionalDetail answers the caller who typed an argument as a flag.
-//
-// `jr sprint add --sprint 128 ENG-1` is not a typo. The word is declared, it is
-// one token away from where it belongs, and it is a positional argument.
-// Ranking it against the flags finds nothing, and "nothing close" is the right
-// answer to a typo and the wrong one here: the caller guessed the wrong kind of
-// token, not the wrong spelling, and telling them so is a different sentence.
-//
-// Exact match only, and ahead of the distance ranking. A fuzzy match would put
-// `--issues` one edit from the `issue` argument on half the commands in this
-// tree, and the hint would start firing on real typos, where the flag advice is
-// the advice that helps.
-func (a *app) positionalDetail(cmd *cobra.Command, typed string) string {
-	if a.reg == nil {
-		return ""
-	}
-	rc, ok := a.reg.Lookup(cmd.Annotations[annotationCommand])
-	if !ok {
-		return ""
-	}
-	for _, arg := range rc.Args {
-		if !strings.EqualFold(arg.Name, typed) {
-			continue
-		}
-		return arg.Name + " is an argument, not a flag: " +
-			buildinfo.App + " " + rc.UseLine() + " " + rc.ArgSpec()
-	}
-	return ""
 }
 
 // typedFlag recovers the long flag a caller typed from pflag's own message,

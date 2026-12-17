@@ -1200,6 +1200,9 @@ than answered with another request's result.
 				Name: "transition", Variadic: true,
 				Usage: "transition name or id, always the last argument; " +
 					"see `jr meta transitions <key>`",
+				// Other Jira CLIs take the target as a flag, and
+				// these are the spellings a caller arrives with.
+				FlagGuesses: []string{"to", "status", "to-status"},
 			},
 		},
 		Flags: []registry.Flag{

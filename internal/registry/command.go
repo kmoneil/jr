@@ -62,6 +62,15 @@ type Arg struct {
 	Usage    string
 	Required bool
 	Variadic bool
+	// FlagGuesses are the flag names a caller types for this argument when
+	// they expect a flag where jr takes a positional: `--to` and `--status`
+	// for the transition `issue move` reads last. They are never accepted.
+	// An unknown flag that matches one is refused like one that matches Name,
+	// with the sentence saying where the value goes. Exact match only, and
+	// a guess may not be a flag the command has; the contract test holds both.
+	//
+	// Not part of `jr schema`: a guess describes a mistake, not the command.
+	FlagGuesses []string
 }
 
 // Command is the single description of one command, from which the cobra tree,
